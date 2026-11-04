@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intro Lab — title-card versions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Syne:wght@800&family=Unbounded:wght@900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#08080a; --panel:#111114; --panel2:#17171b; --line:#26262c; --ink:#ececf0; --mute:#8b8b96;
+    --ember:#ff5a1f; --ok:#35d07f; --warn:#ffb020;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{padding:22px 28px 10px;display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+  header h1{margin:0;font-size:20px;letter-spacing:.2px}
+  header p{margin:0;color:var(--mute)}
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;padding:8px 28px 28px;max-width:1500px;margin:0 auto}
+  @media (max-width:1050px){.wrap{grid-template-columns:1fr}}
+  .stagebox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .stage{position:relative;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;border:1px solid #000}
+  .stage canvas{width:100%;height:100%;display:block;transition:filter .2s}
+  body.night .stage canvas, body.night .thumb canvas{filter:brightness(.3)}
+  .stagebar{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .stagebar .name{font-weight:600}
+  .stagebar .sp{flex:1}
+  button,.btn{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 13px;font:inherit;cursor:pointer}
+  button:hover{border-color:#3a3a44}
+  button.primary{background:var(--ember);border-color:var(--ember);color:#160600;font-weight:700}
+  button.primary:hover{filter:brightness(1.08)}
+  .scrub{height:4px;background:#222228;border-radius:4px;margin-top:12px;overflow:hidden}
+  .scrub i{display:block;height:100%;width:0;background:var(--ember)}
+  .side{display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card h3{margin:0 0 10px;font-size:12px;letter-spacing:.9px;text-transform:uppercase;color:var(--mute);font-weight:600}
+  label{display:block;font-size:12px;color:var(--mute);margin:10px 0 4px}
+  textarea,input[type=text],select{width:100%;background:#0c0c0f;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+  textarea{min-height:64px;resize:vertical;font-weight:700;letter-spacing:.3px}
+  .row{display:flex;gap:10px;align-items:center}
+  .row>*{flex:1}
+  input[type=range]{width:100%;accent-color:var(--ember)}
+  input[type=color]{width:100%;height:34px;background:#0c0c0f;border:1px solid var(--line);border-radius:8px;padding:2px}
+  .chk{display:flex;gap:8px;align-items:center;margin:10px 0 0;color:var(--ink);font-size:13px}
+  .chk input{accent-color:var(--ember)}
+  .meter{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .pill{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:#0c0c0f}
+  .pill.ok{color:var(--ok);border-color:#1f5a3c}.pill.warn{color:var(--warn);border-color:#6b4a10}
+  .hint{font-size:12px;color:var(--mute);margin-top:6px}
+  .grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+  .vcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;transition:border-color .15s,transform .15s}
+  .vcard:hover{border-color:#44444e;transform:translateY(-1px)}
+  .vcard.sel{border-color:var(--ember);box-shadow:0 0 0 1px var(--ember) inset}
+  .thumb{aspect-ratio:16/9;background:#000;border-radius:7px;overflow:hidden}
+  .thumb canvas{width:100%;height:100%;display:block}
+  .vmeta{display:flex;justify-content:space-between;align-items:baseline;margin-top:9px;gap:8px}
+  .vmeta b{font-size:14px}
+  .tag{font-size:11px;color:#160600;background:var(--ember);border-radius:5px;padding:1px 7px;font-weight:700}
+  .vdesc{color:var(--mute);font-size:12.5px;margin:3px 0 0}
+  .vsfx{color:#a9a9b6;font-size:12px;margin:5px 0 0}
+  .vsfx::before{content:"♪ ";color:var(--ember)}
+  details{grid-column:1/-1}
+  details summary{cursor:pointer;color:var(--mute);padding:6px 0}
+  .ref{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:8px}
+  .ref div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12.5px;color:#c9c9d2}
+  .ref b{display:block;color:var(--ink);margin-bottom:2px}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1d1d22;border:1px solid var(--line);padding:9px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Intro Lab <span style="color:var(--ember)">·</span> title-card versions</h1>
+  <p>Hover a card to preview · click it to play on the big stage with sound · type your own title on the right</p>
+</header>
+
+<div class="wrap">
+  <section>
+    <div class="stagebox">
+      <div class="stage"><canvas id="stage" width="1280" height="720"></canvas></div>
+      <div class="scrub"><i id="scrubfill"></i></div>
+      <div class="stagebar">
+        <span class="name" id="vname">—</span>
+        <span class="sp"></span>
+        <button class="primary" id="play">▶ Play with sound</button>
+        <button id="mute">Preview muted</button>
+        <button id="sfxsave" title="Save this version's sound effects as a WAV (without the voice)">Save SFX .wav</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h3>Your title</h3>
+      <textarea id="title" spellcheck="false">The Most Epic Deaths In Human History</textarea>
+      <div class="hint">One line = one reveal. Leave it as a sentence and it is stacked for you (small words in white, key words in colour).</div>
+      <label>Colourway</label>
+      <select id="preset">
+        <option value="#ff6a5e|#ffffff">Night-safe red — brighter, readable when dimmed</option>
+        <option value="#ff3b3b|#ffffff">Reference red — as in your clip</option>
+        <option value="#ff8a3d|#fff4e8">Ember orange</option>
+        <option value="#ffc233|#ffffff">Amber gold</option>
+        <option value="#6cd2ff|#ffffff">Ice blue</option>
+      </select>
+      <div class="row">
+        <div><label>Key-word colour</label><input type="color" id="accent" value="#ff6a5e"></div>
+        <div><label>Small-word colour</label><input type="color" id="white" value="#ffffff"></div>
+      </div>
+      <label>Font</label>
+      <select id="font">
+        <option value="'Unbounded'">Unbounded Black — wide (closest to reference)</option>
+        <option value="'Syne'">Syne ExtraBold — wide, sharper</option>
+        <option value="'Archivo Black'">Archivo Black — solid</option>
+        <option value="'Anton'">Anton — tall &amp; condensed</option>
+        <option value="'Arial Black'">Arial Black — system</option>
+      </select>
+      <div class="hint" id="fontstate"></div>
+      <label>Text size <span id="sizeval" style="float:right"></span></label>
+      <input type="range" id="size" min="70" max="125" value="100">
+      <label>Time between lines <span id="stagval" style="float:right"></span></label>
+      <input type="range" id="stagger" min="25" max="120" value="55">
+    </div>
+
+    <div class="card">
+      <h3>Title audio &amp; SFX</h3>
+      <label>Title voice-over (separate from your video's audio)</label>
+      <input type="file" id="voice" accept="audio/*" class="btn" style="width:100%">
+      <div class="row" style="margin-top:8px"><button id="sync" disabled>Auto-sync lines to voice</button><button id="clearvoice" disabled>Remove voice</button></div>
+      <div class="hint" id="voicestate">No voice loaded — lines reveal on a fixed beat.</div>
+      <label>SFX volume <span id="sfxval" style="float:right"></span></label>
+      <input type="range" id="sfxvol" min="0" max="120" value="70">
+    </div>
+
+    <div class="card">
+      <h3>Readability at night</h3>
+      <label class="chk" style="margin-top:0"><input type="checkbox" id="night"> Night view — simulate a phone at 30% brightness</label>
+      <label class="chk"><input type="checkbox" id="rim" checked> Rim light on key words (keeps red readable when dimmed)</label>
+      <div class="meter" id="meter"></div>
+      <div class="hint">Contrast against the black background (4.5:1 is the readable minimum; 7:1 is comfortable in the dark).</div>
+    </div>
+  </aside>
+
+  <div class="grid" id="grid"></div>
+
+  <details>
+    <summary>What I measured in your reference clip (frame by frame)</summary>
+    <div class="ref">
+      <div><b>0.00 s · idle</b>All five lines already on screen at ~50% brightness (white lines grey, red lines dark red).</div>
+      <div><b>0.25 / 0.65 / 1.32 / 1.90 / 2.05 s</b>Each line <i>snaps</i> to full brightness in 1–2 frames (no fade) — locked to the narrator's words.</div>
+      <div><b>Sound on each snap</b>A sharp high-frequency tick (above 10 kHz) lands on every line, about 16 dB under the voice.</div>
+      <div><b>3.00 s · exit</b>Whole title blooms to a soft white-pink glow and dissolves into the next card; a big impact transient hits (x91 jump).</div>
+      <div><b>Type</b>Ultra-wide heavy sans, all caps, stacked; white for connector words, red for key words; small words ≈ 82% of key-word size.</div>
+      <div><b>Problem to fix</b>The idle dark red is only ~2.6:1 on black — hard to read at night. Every version here keeps the idle state outlined and bright.</div>
+    </div>
+  </details>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================================
+   Intro Lab — every version is a pure function of time:  draw(ctx, t, S)
+   in a fixed 1920x1080 coordinate space. That keeps it deterministic, so the
+   exact same code can later be rendered frame-by-frame into an MP4 clip.
+   Sound effects are synthesized offline (OfflineAudioContext) per version.
+   ========================================================================== */
+const W = 1920, H = 1080;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOutExpo = x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+const easeInCubic = x => x * x * x;
+const easeOutBack = (x, s = 1.70158) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
+const rng = seed => { let s = (seed >>> 0) || 1; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; };
+let GK = 1; // canvas px per logical px (shadowBlur / filter are NOT affected by transforms)
+
+/* ---------- colour / contrast helpers ---------- */
+const hex2rgb = h => { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+const relLum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+const contrastOnBlack = hex => (relLum(hex2rgb(hex)) + .05) / .05;
+const mixHex = (a, b, k) => { const x = hex2rgb(a), y = hex2rgb(b); return '#' + x.map((v, i) => Math.round(lerp(v, y[i], k)).toString(16).padStart(2, '0')).join(''); };
+
+/* ---------- state ---------- */
+const CONNECT = new Set(['the','most','in','of','a','an','and','to','for','with','on','at','by','from','vs','is','was','are','that','this','as','or','but']);
+const ctl = {
+  title: document.getElementById('title'), accent: document.getElementById('accent'), white: document.getElementById('white'),
+  font: document.getElementById('font'), size: document.getElementById('size'), stagger: document.getElementById('stagger'),
+  sfxvol: document.getElementById('sfxvol'), night: document.getElementById('night'), voice: document.getElementById('voice'),
+  rim: document.getElementById('rim'),
+};
+let voice = null;            // {buffer, name, segs}
+let voiceTimes = null;       // per-line reveal times from auto-sync
+let S = null;                // computed layout/timing
+const measureCtx = document.createElement('canvas').getContext('2d');
+
+function stackLines(raw) {
+  const manual = raw.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  const roleOf = txt => txt.toLowerCase().split(/\s+/).every(w => CONNECT.has(w)) ? 'w' : 'a';
+  if (manual.length > 1) return manual.map(t => ({ text: t.toUpperCase(), role: roleOf(t) }));
+  const words = (manual[0] || '').split(/\s+/).filter(Boolean);
+  const groups = [];
+  for (const w of words) {
+    const role = CONNECT.has(w.toLowerCase()) ? 'w' : 'a';
+    const last = groups[groups.length - 1];
+    if (last && last.role === role && (last.text + ' ' + w).length <= 14) last.text += ' ' + w;
+    else groups.push({ text: w, role });
+  }
+  return groups.map(g => ({ text: g.text.toUpperCase(), role: g.role }));
+}
+
+function computeLayout() {
+  const fontName = ctl.font.value;
+  const fontStack = `${fontName}, 'Arial Black', Impact, sans-serif`;
+  const accent = ctl.accent.value, white = ctl.white.value;
+  const lines = stackLines(ctl.title.value || 'Your title here').map((l, i) => ({ ...l, i, color: l.role === 'w' ? white : accent }));
+  const roleScale = { w: 0.82, a: 1 };
+  // measure at 100px, then fit the whole block into the frame
+  measureCtx.font = `900 100px ${fontStack}`;
+  if ('letterSpacing' in measureCtx) measureCtx.letterSpacing = '0px';
+  lines.forEach(l => { l.w100 = measureCtx.measureText(l.text).width * roleScale[l.role]; });
+  const maxW = Math.max(...lines.map(l => l.w100), 1);
+  const blockH100 = lines.reduce((a, l) => a + 100 * roleScale[l.role] * 1.12, 0);
+  let k = Math.min(0.84 * W / maxW, 0.80 * H / Math.max(blockH100, 1)) * (ctl.size.value / 100);
+  let y = 0; const heights = lines.map(l => 100 * k * roleScale[l.role] * 1.12);
+  const total = heights.reduce((a, b) => a + b, 0);
+  y = (H - total) / 2;
+  lines.forEach((l, i) => {
+    l.size = 100 * k * roleScale[l.role]; l.w = l.w100 * k; l.cy = y + heights[i] / 2; y += heights[i];
+    // words (for the word-pop version)
+    measureCtx.font = `900 ${l.size}px ${fontStack}`;
+    const sp = measureCtx.measureText(' ').width;
+    l.words = l.text.split(' ').map(w => ({ text: w, w: measureCtx.measureText(w).width }));
+    const tw = l.words.reduce((a, w) => a + w.w, 0) + sp * (l.words.length - 1);
+    let x = W / 2 - tw / 2; l.words.forEach(w => { w.x = x + w.w / 2; x += w.w + sp; });
+  });
+  // timing
+  const gap = ctl.stagger.value / 100, t0 = 0.4;
+  lines.forEach((l, i) => { l.t = voiceTimes && voiceTimes[i] != null ? voiceTimes[i] : t0 + i * gap; });
+  const lastT = Math.max(...lines.map(l => l.t));
+  const hold = 1.5;
+  const flashAt = Math.max(lastT + hold, voice ? voice.buffer.duration + 0.15 : 0);
+  S = { lines, fontStack, accent, white, flashAt, total: flashAt + 0.62, W, H, rim: ctl.rim.checked, rimColor: mixHex(accent, '#ffffff', .7) };
+  invalidateSfx();
+  updateMeter();
+}
+
+function updateMeter() {
+  const m = document.getElementById('meter'); m.innerHTML = '';
+  const add = (label, hex) => {
+    const c = contrastOnBlack(hex); const p = document.createElement('span');
+    p.className = 'pill ' + (c >= 7 ? 'ok' : c >= 4.5 ? 'ok' : 'warn');
+    p.textContent = `${label} ${c.toFixed(1)}:1 ${c >= 7 ? '✓✓' : c >= 4.5 ? '✓' : '— too dim'}`; m.appendChild(p);
+  };
+  add('Key words', ctl.accent.value); add('Small words', ctl.white.value);
+  if (ctl.rim.checked) add('Key-word edge (rim)', mixHex(ctl.accent.value, '#ffffff', .7));
+}
+
+/* ---------- drawing helpers ---------- */
+function bg(ctx) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.62);
+  g.addColorStop(0, 'rgba(80,12,14,.30)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function txt(ctx, L, o = {}) {
+  const { x = W / 2, dx = 0, dy = 0, scale = 1, alpha = 1, color = L.color, glow = 0, glowColor = null, ls = 0, blur = 0, mode = 'fill', lw = 3, fill = null, skew = 0 } = o;
+  ctx.save();
+  ctx.translate(x + dx, L.cy + dy); ctx.scale(scale, scale);
+  if (skew) ctx.transform(1, 0, skew, 1, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.font = `900 ${L.size}px ${S.fontStack}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = (ls * L.size) + 'px';
+  if (ls) ctx.translate(ls * L.size / 2, 0);
+  if (blur) ctx.filter = `blur(${(blur * GK).toFixed(2)}px)`;
+  if (glow) { ctx.shadowColor = glowColor || color; ctx.shadowBlur = glow * GK; }
+  if (mode === 'stroke') { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.strokeText(L.text, 0, 0); }
+  else {
+    // Rim light: a thin pale-tint edge under the fill. Pure red has low luminance, so on a dimmed phone at
+    // night the letter EDGES are what keep it readable. Only the outer half of the stroke shows (fill covers the rest).
+    if (S.rim && L.role === 'a' && !o.noRim) {
+      const g0 = ctx.shadowBlur; ctx.shadowBlur = 0; ctx.strokeStyle = S.rimColor; ctx.lineWidth = Math.max(7, L.size * .075); ctx.lineJoin = 'round';
+      ctx.strokeText(L.text, 0, 0); ctx.shadowBlur = g0;
+    }
+    ctx.fillStyle = fill || color; ctx.fillText(L.text, 0, 0);
+  }
+  ctx.restore();
+}
+const scanlines = (ctx, a = .12) => { ctx.save(); ctx.fillStyle = `rgba(0,0,0,${a})`; for (let y = 0; y < H; y += 6) ctx.fillRect(0, y, W, 2); ctx.restore(); };
+
+/* ============================================================================
+   VERSIONS
+   ========================================================================== */
+// 1 — Snap-Lit: closest to the reference. Outlined idle state, instant snap-on, hit flash + micro shake.
+function v1(ctx, t) {
+  bg(ctx);
+  let sx = 0, sy = 0;
+  for (const L of S.lines) { const dt = t - L.t; if (dt >= 0 && dt < .25) { const a = 9 * Math.exp(-dt * 22), r = rng(Math.floor(dt * 60) + L.i * 31); sx += (r() - .5) * 2 * a; sy += (r() - .5) * 2 * a; } }
+  ctx.save(); ctx.translate(sx, sy);
+  for (const L of S.lines) {
+    const dt = t - L.t;
+    if (dt < 0) {
+      // Idle state: outer outline + dim solid fill. A plain strokeText shows the overlapping inner
+      // contours of variable fonts, so the stroke is drawn wide and the glyph body is re-filled black
+      // on top — only the outside half of the stroke survives.
+      // The outline is a lightened tint of the line colour (not the dark base) so even un-lit lines read
+      // clearly on a dimmed screen at night.
+      const oc = L.role === 'a' ? mixHex(L.color, '#ffffff', .55) : L.color;
+      txt(ctx, L, { mode: 'stroke', lw: 7, alpha: 1, color: oc, glow: 10, glowColor: L.color });
+      txt(ctx, L, { color: '#000' }); txt(ctx, L, { alpha: .38 });
+    }
+    else {
+      const p = clamp(dt / .18), sc = 1 + .075 * Math.pow(1 - p, 2);
+      txt(ctx, L, { scale: sc, glow: 16 + 44 * Math.exp(-dt * 5) });
+      const w = 1 - clamp(dt / .09); if (w > 0) txt(ctx, L, { scale: sc, color: '#fff', alpha: w * .9 });
+    }
+  }
+  ctx.restore();
+}
+// 2 — Slam: lines slam in from big, ground-shake, shockwave ring.
+function v2(ctx, t) {
+  bg(ctx);
+  let sx = 0, sy = 0;
+  for (const L of S.lines) { const dt = t - L.t; if (dt >= 0 && dt < .6) { const a = 20 * Math.exp(-dt * 11), r = rng(Math.floor(dt * 60) * 7 + L.i); sx += (r() - .5) * 2 * a; sy += (r() - .5) * 2 * a; } }
+  ctx.save(); ctx.translate(sx, sy);
+  for (const L of S.lines) {
+    const dt = t - L.t; if (dt < 0) continue;
+    const e = easeOutExpo(clamp(dt / .15)), sc = 2.6 - 1.6 * e, a = clamp(dt / .04), dy = -80 * (1 - e);
+    const q = clamp((dt - .10) / .6);
+    if (q > 0 && q < 1) {
+      ctx.save(); ctx.globalAlpha = .55 * (1 - q); ctx.strokeStyle = L.color; ctx.lineWidth = 5; ctx.shadowColor = L.color; ctx.shadowBlur = 20 * GK;
+      ctx.beginPath(); ctx.ellipse(W / 2, L.cy + L.size * .5, 140 + L.w * .62 * easeOutCubic(q), 8 + 26 * easeOutCubic(q), 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+    txt(ctx, L, { scale: sc, alpha: a, dy, color: dt < .07 ? '#fff' : L.color, glow: 12 + 26 * Math.exp(-dt * 6) });
+  }
+  ctx.restore();
+}
+// 3 — Slash: a blade cuts each line into place, halves settle, sparks fly.
+function v3(ctx, t) {
+  bg(ctx);
+  const SL = .15;
+  for (const L of S.lines) {
+    const dt = t - L.t; if (dt < -SL) continue;
+    const x0 = W / 2 - L.w / 2 - 90, x1 = W / 2 + L.w / 2 + 90, hh = L.size * .78, sk = L.size * .6;
+    if (dt < 0) {
+      const q = easeOutCubic(1 + dt / SL), fx = lerp(x0, x1, q);
+      ctx.save(); ctx.beginPath(); ctx.moveTo(0, L.cy - hh); ctx.lineTo(fx + sk, L.cy - hh); ctx.lineTo(fx - sk, L.cy + hh); ctx.lineTo(0, L.cy + hh); ctx.closePath(); ctx.clip();
+      txt(ctx, L, { glow: 10 }); ctx.restore();
+      ctx.save(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.shadowColor = S.accent; ctx.shadowBlur = 40 * GK;
+      ctx.beginPath(); ctx.moveTo(fx + sk, L.cy - hh); ctx.lineTo(fx - sk, L.cy + hh); ctx.stroke(); ctx.restore();
+    } else {
+      const off = 14 * Math.exp(-dt * 13);
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, L.cy); ctx.clip(); txt(ctx, L, { dx: off, glow: 14 }); ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect(0, L.cy, W, H); ctx.clip(); txt(ctx, L, { dx: -off, glow: 14 }); ctx.restore();
+      if (dt < .6) { // sparks from the blade's exit point
+        const r = rng(L.i * 97 + 5);
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 18; k++) {
+          const ang = (r() * 1.6 - .5) * 1.4, sp = 300 + r() * 700, px = x1 - 80 + Math.cos(ang) * sp * dt, py = L.cy + L.size * .3 + Math.sin(ang) * sp * dt * .7 + 1500 * dt * dt;
+          ctx.globalAlpha = (1 - dt / .6) * .95; ctx.fillStyle = k % 3 ? '#ffd9a8' : '#fff'; ctx.beginPath(); ctx.arc(px, py, 2 + r() * 3, 0, 7); ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  }
+}
+// 4 — Ember: heat-lit wipe with a hot gradient, embers drifting upward.
+function v4(ctx, t) {
+  bg(ctx);
+  for (const L of S.lines) {
+    const dt = t - L.t; if (dt < 0) continue;
+    const e = easeOutCubic(clamp(dt / .38)), x0 = W / 2 - L.w / 2 - 50, ww = (L.w + 100);
+    const g = ctx.createLinearGradient(0, L.cy - L.size / 2, 0, L.cy + L.size / 2);
+    if (L.role === 'a') { g.addColorStop(0, '#ffc27a'); g.addColorStop(.35, L.color); g.addColorStop(1, '#c20c0c'); } else { g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#ffd9bd'); }
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, 0, ww * e, H); ctx.clip();
+    const flick = 22 + 9 * Math.sin(t * 37 + L.i * 2.1) + 6 * Math.sin(t * 61 + L.i);
+    txt(ctx, L, { fill: g, glow: flick, glowColor: L.role === 'a' ? '#ff5a1f' : '#ffb27a' }); ctx.restore();
+    if (e < 1) { // hot leading edge
+      const ex = x0 + ww * e, gg = ctx.createLinearGradient(ex - 90, 0, ex + 8, 0); gg.addColorStop(0, 'rgba(255,190,110,0)'); gg.addColorStop(1, 'rgba(255,230,190,.85)');
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gg; ctx.fillRect(ex - 90, L.cy - L.size * .55, 98, L.size * 1.1); ctx.restore();
+    }
+  }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const L of S.lines) {
+    const r = rng(L.i * 131 + 9);
+    for (let k = 0; k < 26; k++) {
+      const bx = W / 2 + (r() - .5) * L.w, by = L.cy + L.size * .3, vx = (r() - .5) * 40, vy = -(50 + r() * 150), life = 1 + r() * 1.5, born = L.t + r() * .6, ph = r() * 6.28, sz = 2 + r() * 3.5;
+      const age = t - born; if (age < 0 || age > life) continue;
+      const a = (1 - age / life);
+      ctx.globalAlpha = a * .9; ctx.fillStyle = a > .55 ? '#ffd27a' : '#ff5a1f';
+      ctx.shadowColor = '#ff7a2a'; ctx.shadowBlur = 10 * GK;
+      ctx.beginPath(); ctx.arc(bx + vx * age + Math.sin(age * 4 + ph) * 12, by + vy * age, sz * (.5 + a * .6), 0, 7); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+// 5 — Glitch: RGB-split flicker, slice displacement, scanlines, then lock-in.
+function v5(ctx, t) {
+  bg(ctx);
+  for (const L of S.lines) {
+    const dt = t - L.t; if (dt < -.30) continue;
+    const f = Math.floor(t * 24), r = rng(f * 13 + L.i * 977);
+    if (dt < 0) {
+      if (r() < .38) continue;
+      const amp = 10 + r() * 22;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      txt(ctx, L, { color: '#ff0a3c', dx: -amp, alpha: .75 }); txt(ctx, L, { color: '#00e5ff', dx: amp, alpha: .75 }); ctx.restore();
+      for (let b = 0; b < 4; b++) { // displaced slices
+        ctx.save(); ctx.beginPath(); ctx.rect(0, L.cy - L.size * .6 + b * L.size * .3, W, L.size * .3); ctx.clip();
+        txt(ctx, L, { dx: (r() - .5) * 90, alpha: .9 }); ctx.restore();
+      }
+    } else {
+      const res = 12 * Math.exp(-dt * 16);
+      if (res > .6) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; txt(ctx, L, { color: '#ff0a3c', dx: -res, alpha: .6 }); txt(ctx, L, { color: '#00e5ff', dx: res, alpha: .6 }); ctx.restore(); }
+      txt(ctx, L, { glow: 14 + 20 * Math.exp(-dt * 6) });
+    }
+  }
+  scanlines(ctx, .16);
+  const gb = Math.floor(t * 8) % 11; if (gb === 3) { ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(0, (t * 400) % H, W, 14); }
+}
+// 6 — Cinematic: tracking-in with focus pull, hairlines, a light sweep across the block.
+function v6(ctx, t) {
+  bg(ctx);
+  const first = S.lines[0], last = S.lines[S.lines.length - 1];
+  const lineA = clamp((t - .05) / .9), ruleW = easeOutExpo(lineA) * Math.max(...S.lines.map(l => l.w)) * .62;
+  ctx.save(); ctx.strokeStyle = S.accent; ctx.lineWidth = 3; ctx.globalAlpha = .9; ctx.shadowColor = S.accent; ctx.shadowBlur = 14 * GK;
+  const topY = first.cy - first.size * .86, botY = last.cy + last.size * .86;
+  ctx.beginPath(); ctx.moveTo(W / 2 - ruleW / 2, topY); ctx.lineTo(W / 2 + ruleW / 2, topY); ctx.moveTo(W / 2 - ruleW / 2, botY); ctx.lineTo(W / 2 + ruleW / 2, botY); ctx.stroke(); ctx.restore();
+  const allLit = Math.max(...S.lines.map(l => l.t)) + .45, u = (t - allLit) / 1.1; // sweep progress 0..1
+  for (const L of S.lines) {
+    const dt = t - L.t; if (dt < 0) continue;
+    const e = easeOutExpo(clamp(dt / .95)), ls = lerp(.55, .02, e), blur = lerp(16, 0, easeOutCubic(clamp(dt / .6))), a = clamp(dt / .35), dy = lerp(26, 0, e);
+    let fill = L.color;
+    if (u > 0 && u < 1.25) {
+      const c = lerp(-.2, 1.2, clamp(u)), gx = ctx.createLinearGradient(W / 2 - L.w / 2, 0, W / 2 + L.w / 2, 0);
+      const s0 = clamp(c - .16), s1 = clamp(c), s2 = clamp(c + .16);
+      gx.addColorStop(0, L.color); gx.addColorStop(s0, L.color); gx.addColorStop(s1, '#ffffff'); gx.addColorStop(s2, L.color); gx.addColorStop(1, L.color); fill = gx;
+    }
+    txt(ctx, L, { ls, blur, alpha: a, dy, fill, glow: 10 + 16 * e });
+  }
+}
+// 7 — Karaoke pop: word-by-word pop with overshoot and a quick colour flash.
+function v7(ctx, t) {
+  bg(ctx);
+  for (const L of S.lines) {
+    L.words.forEach((w, j) => {
+      const wt = L.t + j * .15, dt = t - wt; if (dt < 0) return;
+      const p = clamp(dt / .3), sc = .45 + .55 * easeOutBack(p, 2.4), a = clamp(dt / .05);
+      const sub = { text: w.text, size: L.size, cy: L.cy, color: L.color };
+      txt(ctx, sub, { x: w.x, scale: sc, alpha: a, color: dt < .13 ? '#fff' : L.color, glow: 12 + 26 * Math.exp(-dt * 6) });
+      if (L.role === 'a') { // accent underline sweeps in under the word
+        const q = easeOutCubic(clamp((dt - .05) / .25)), bw = w.w * q;
+        ctx.save(); ctx.globalAlpha = a * .9; ctx.fillStyle = S.accent; ctx.shadowColor = S.accent; ctx.shadowBlur = 12 * GK;
+        ctx.fillRect(w.x - w.w / 2, L.cy + L.size * .56, bw, Math.max(5, L.size * .05)); ctx.restore();
+      }
+    });
+  }
+}
+// 8 — Ink bleed: key words bleed in through spreading blots, then drip.
+function v8(ctx, t) {
+  bg(ctx);
+  for (const L of S.lines) {
+    const dt = t - L.t; if (dt < 0) continue;
+    if (L.role === 'w') { txt(ctx, L, { alpha: clamp(dt / .25), glow: 10 }); continue; }
+    const e = easeOutCubic(clamp(dt / .55)), r = rng(L.i * 211 + 17), x0 = W / 2 - L.w / 2;
+    ctx.save(); ctx.beginPath();
+    for (let k = 0; k < 9; k++) { const cx = x0 + (k + r() * .8) / 9 * L.w, cy = L.cy + (r() - .5) * L.size * .5; ctx.moveTo(cx + 1, cy); ctx.arc(cx, cy, e * (L.size * .9 + r() * L.size * .5), 0, Math.PI * 2); }
+    ctx.clip();
+    const g = ctx.createLinearGradient(0, L.cy - L.size / 2, 0, L.cy + L.size / 2); g.addColorStop(0, '#ff5a5a'); g.addColorStop(.5, L.color); g.addColorStop(1, '#a50f0f');
+    txt(ctx, L, { fill: g, glow: 14, glowColor: '#ff1a1a' }); ctx.restore();
+    // drips
+    const rd = rng(L.i * 53 + 3);
+    for (let k = 0; k < 6; k++) {
+      const dx = x0 + (.06 + rd() * .88) * L.w, start = .55 + rd() * .4, len = (L.size * (.35 + rd() * .75)), wd = 5 + rd() * 5;
+      const q = easeOutCubic(clamp((dt - start) / (1.1 + rd())));
+      if (q <= 0) continue;
+      const top = L.cy + L.size * .38, h = len * q;
+      ctx.save(); ctx.fillStyle = '#c40f0f'; ctx.shadowColor = '#ff1a1a'; ctx.shadowBlur = 8 * GK;
+      ctx.beginPath(); ctx.rect(dx - wd / 2, top, wd, h); ctx.fill(); ctx.beginPath(); ctx.arc(dx, top + h, wd * .85, 0, 7); ctx.fill(); ctx.restore();
+    }
+  }
+}
+
+const VERSIONS = [
+  { name: 'Snap-Lit', tag: 'Closest to reference', draw: v1, desc: 'Outlined idle text snaps to full brightness line by line, with a white hit-flash and a tiny camera shake.', sfx: 'Sharp tick on every line · riser + impact on exit',
+    ev: S => [...S.lines.map(L => [L.t, 'tick', { s: L.i }]), [S.flashAt - .38, 'riser', { dur: .38 }], [S.flashAt, 'boom']] },
+  { name: 'Slam', tag: '', draw: v2, desc: 'Each line slams down from oversized with a ground shake and a shockwave ring — heavy, documentary-trailer feel.', sfx: 'Deep sub hit + crack on every line · big boom on exit',
+    ev: S => [...S.lines.map(L => [L.t, 'slam', { s: L.i }]), [S.flashAt - .4, 'riser', { dur: .4 }], [S.flashAt, 'boom']] },
+  { name: 'Slash', tag: '', draw: v3, desc: 'A blade cuts across each line and the text snaps together behind it, sparks flying. Fits war and duel stories.', sfx: 'Blade “shing” + thud per line · boom on exit',
+    ev: S => [...S.lines.flatMap(L => [[L.t - .15, 'slash', { s: L.i }], [L.t, 'thud']]), [S.flashAt - .3, 'riser', { dur: .3 }], [S.flashAt, 'boom']] },
+  { name: 'Ember', tag: '', draw: v4, desc: 'Lines ignite left to right with a hot gradient and flickering glow; embers drift up. Dark and warm.', sfx: 'Low fire whoosh + crackle per line · boom on exit',
+    ev: S => [...S.lines.flatMap(L => [[L.t - .12, 'whoosh', { dur: .5, s: L.i }], [L.t + .05, 'crackle', { dur: .6, s: L.i }]]), [S.flashAt - .4, 'riser', { dur: .4 }], [S.flashAt, 'boom']] },
+  { name: 'Glitch', tag: '', draw: v5, desc: 'Lines flicker in with RGB-split and sliced offsets before locking into place. Good for tech, mystery and conspiracy topics.', sfx: 'Digital zap before each lock + tick · stutter burst on exit',
+    ev: S => [...S.lines.flatMap(L => [[L.t - .26, 'zap', { s: L.i }], [L.t, 'tick', { s: L.i }]]), [S.flashAt - .3, 'riser', { dur: .3 }], [S.flashAt, 'glitch']] },
+  { name: 'Cinematic', tag: '', draw: v6, desc: 'Slow tracking-in with a focus pull, hairline rules and a light sweep across the finished title. Calm and premium.', sfx: 'Long riser into soft ticks · deep boom on exit',
+    ev: S => [[0, 'riser', { dur: Math.max(.5, S.lines[0].t + .1) }], ...S.lines.map(L => [L.t, 'tick', { s: L.i, v: .6 }]), [S.flashAt, 'boom']] },
+  { name: 'Word Pop', tag: '', draw: v7, desc: 'Every word pops with overshoot and a quick colour flash, underlined in your accent colour. Energetic, caption-style.', sfx: 'Rubber pop per word · soft impact on exit',
+    ev: S => [...S.lines.flatMap(L => L.words.map((w, j) => [L.t + j * .15, 'pop', { s: L.i * 7 + j, f: 1 + (j % 3) * .18 }])), [S.flashAt - .3, 'riser', { dur: .3 }], [S.flashAt, 'boom']] },
+  { name: 'Ink Bleed', tag: '', draw: v8, desc: 'Key words bleed in through spreading blots and drip down. Gruesome and slow-burn; small words just fade up.', sfx: 'Wet splat + drip plinks · boom on exit',
+    ev: S => [...S.lines.flatMap(L => L.role === 'a' ? [[L.t, 'splat', { s: L.i }], [L.t + .8, 'drip', { s: L.i }], [L.t + 1.1, 'drip', { s: L.i + 9 }]] : [[L.t, 'tick', { s: L.i, v: .5 }]]), [S.flashAt - .35, 'riser', { dur: .35 }], [S.flashAt, 'boom']] },
+];
+
+/* ============================================================================
+   Frame renderer (with the shared exit: bloom → blur → fade, like the reference)
+   ========================================================================== */
+function renderFrame(cv, vi, t) {
+  const ctx = cv.getContext('2d'); GK = cv.width / W;
+  const p = (t - S.flashAt) / .62;
+  const draw = (c, tt) => { c.setTransform(GK, 0, 0, GK, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.filter = 'none'; c.shadowBlur = 0; VERSIONS[vi].draw(c, tt); };
+  if (p <= 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); draw(ctx, Math.max(0, t)); return; }
+  const off = cv._off || (cv._off = document.createElement('canvas')); off.width = cv.width; off.height = cv.height;
+  const o = off.getContext('2d'); draw(o, t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const q = clamp(p), fade = 1 - easeInCubic(q);
+  ctx.filter = `blur(${(q * 30 * GK).toFixed(1)}px) brightness(${(1 + 1.2 * Math.sin(q * Math.PI)).toFixed(2)})`;
+  ctx.globalAlpha = fade; ctx.drawImage(off, 0, 0); ctx.filter = 'none';
+  // bloom: a soft centred glow (background stays dark, like the reference) — not a full-screen wash
+  const bl = Math.max(0, Math.sin(Math.min(1, q * 1.7) * Math.PI) * (1 - q));
+  if (bl > 0) {
+    const rg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, 0, cv.width / 2, cv.height / 2, cv.width * .5);
+    rg.addColorStop(0, `rgba(255,236,226,${(.34 * bl).toFixed(3)})`); rg.addColorStop(1, 'rgba(255,236,226,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ============================================================================
+   Sound effects — synthesized offline so each version has matching SFX.
+   ========================================================================== */
+const SR = 44100;
+function noiseBuf(c, dur, seed) { const n = Math.ceil(dur * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), r = rng(seed * 7919 + 1); for (let i = 0; i < n; i++) d[i] = r() * 2 - 1; return b; }
+function envG(c, dest, t, att, peak, dec) { const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t + att); g.gain.exponentialRampToValueAtTime(.0001, t + att + dec); g.connect(dest); return g; }
+function nz(c, dest, t, { dur = .1, type = 'highpass', f = 6000, f2 = null, q = .8, peak = .3, att = .002, seed = 1 }) {
+  const s = c.createBufferSource(); s.buffer = noiseBuf(c, dur + .06, seed); const fl = c.createBiquadFilter(); fl.type = type; fl.Q.value = q;
+  fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  const g = envG(c, dest, t, att, peak, dur); s.connect(fl); fl.connect(g); s.start(t); s.stop(t + dur + .06);
+}
+function tn(c, dest, t, { type = 'sine', f0 = 200, f1 = 50, dur = .3, peak = .5, att = .003, f1at = null }) {
+  const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + (f1at || dur));
+  const g = envG(c, dest, t, att, peak, dur); o.connect(g); o.start(t); o.stop(t + dur + att + .05);
+}
+const SFX = {
+  tick:  (c, d, t, p) => { const v = p.v || 1; nz(c, d, t, { dur: .05, f: 6500, peak: .42 * v, seed: p.s || 1 }); tn(c, d, t, { type: 'square', f0: 2600, f1: 1500, dur: .03, peak: .14 * v }); },
+  slam:  (c, d, t, p) => { tn(c, d, t, { f0: 160, f1: 38, dur: .42, peak: .95 }); nz(c, d, t, { dur: .16, type: 'lowpass', f: 1800, f2: 300, peak: .5, seed: p.s || 1 }); nz(c, d, t, { dur: .04, f: 5000, peak: .3, seed: (p.s || 1) + 5 }); },
+  thud:  (c, d, t) => { tn(c, d, t, { f0: 120, f1: 50, dur: .22, peak: .6 }); },
+  slash: (c, d, t, p) => { nz(c, d, t, { dur: .14, type: 'bandpass', f: 900, f2: 9000, q: 1.4, peak: .55, att: .01, seed: p.s || 1 }); tn(c, d, t, { f0: 2400, f1: 7000, dur: .12, peak: .08, type: 'triangle' }); },
+  whoosh:(c, d, t, p) => { nz(c, d, t, { dur: p.dur || .5, type: 'bandpass', f: 180, f2: 1100, q: 1.2, peak: .5, att: (p.dur || .5) * .55, seed: p.s || 1 }); },
+  crackle:(c, d, t, p) => { const r = rng((p.s || 1) * 37 + 2); for (let k = 0; k < 14; k++) nz(c, d, t + r() * (p.dur || .6), { dur: .012 + r() * .02, f: 2500 + r() * 3000, type: 'bandpass', q: 3, peak: .12 + r() * .16, seed: k + (p.s || 1) * 20 }); },
+  zap:   (c, d, t, p) => { tn(c, d, t, { type: 'square', f0: 1700, f1: 180, dur: .09, peak: .2 }); const r = rng((p.s || 1) * 13); for (let k = 0; k < 4; k++) nz(c, d, t + k * .03 + r() * .015, { dur: .02, f: 4000, peak: .25, seed: k + 3 }); },
+  glitch:(c, d, t) => { const r = rng(77); for (let k = 0; k < 7; k++) { const tt = t + k * .045 + r() * .02; nz(c, d, tt, { dur: .03, f: 800 + r() * 3000, type: 'bandpass', q: 2, peak: .45, seed: k + 11 }); tn(c, d, tt, { type: 'square', f0: 300 + r() * 1500, f1: 120, dur: .03, peak: .12 }); } tn(c, d, t, { f0: 90, f1: 30, dur: .7, peak: .8 }); nz(c, d, t, { dur: .02, f: 9000, peak: .6 }); },
+  pop:   (c, d, t, p) => { const f = p.f || 1; tn(c, d, t, { f0: 380 * f, f1: 900 * f, dur: .07, peak: .45, att: .004 }); nz(c, d, t, { dur: .02, f: 4500, peak: .15, seed: p.s || 2 }); },
+  splat: (c, d, t, p) => { nz(c, d, t, { dur: .22, type: 'lowpass', f: 1500, f2: 260, peak: .6, seed: p.s || 4 }); tn(c, d, t, { f0: 110, f1: 55, dur: .25, peak: .5 }); nz(c, d, t + .03, { dur: .05, type: 'bandpass', f: 3000, q: 2, peak: .2, seed: 9 }); },
+  drip:  (c, d, t, p) => { const r = rng((p.s || 1) * 5 + 1); tn(c, d, t, { f0: 1700 + r() * 500, f1: 650, dur: .09, peak: .22, att: .004 }); },
+  riser: (c, d, t, p) => { const du = p.dur || .4; nz(c, d, t, { dur: du, type: 'bandpass', f: 400, f2: 7000, q: .9, peak: .5, att: du * .92, seed: 21 }); tn(c, d, t, { type: 'sawtooth', f0: 70, f1: 520, dur: du, peak: .09, att: du * .9 }); },
+  boom:  (c, d, t) => { tn(c, d, t, { f0: 95, f1: 28, dur: .95, peak: 1 }); nz(c, d, t, { dur: .55, type: 'lowpass', f: 2600, f2: 200, peak: .7, seed: 31 }); nz(c, d, t, { dur: .03, f: 9000, peak: .85, seed: 41 }); },
+};
+const sfxCache = new Map();
+function invalidateSfx() { sfxCache.clear(); }
+async function sfxFor(vi) {
+  if (sfxCache.has(vi)) return sfxCache.get(vi);
+  const len = Math.ceil((S.total + .6) * SR), oc = new OfflineAudioContext(2, len, SR);
+  const master = oc.createGain(); master.gain.value = .85;
+  const comp = oc.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6; master.connect(comp); comp.connect(oc.destination);
+  for (const [t, type, p] of VERSIONS[vi].ev(S)) if (t >= 0 && SFX[type]) SFX[type](oc, master, t, p || {});
+  const buf = await oc.startRendering();
+  // keep every version under -1 dBFS so nothing clips on playback or in the saved WAV
+  let peak = 0; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; } }
+  if (peak > .89) { const k = .89 / peak; for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= k; } }
+  sfxCache.set(vi, buf); return buf;
+}
+function wavBlob(buf) {
+  const n = buf.length, ch = buf.numberOfChannels, ab = new ArrayBuffer(44 + n * ch * 2), v = new DataView(ab);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + n * ch * 2, true); ws(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, n * ch * 2, true);
+  let o = 44; const d = [...Array(ch)].map((_, i) => buf.getChannelData(i));
+  for (let i = 0; i < n; i++) for (let k = 0; k < ch; k++) { const s = clamp(d[k][i], -1, 1); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2; }
+  return new Blob([ab], { type: 'audio/wav' });
+}
+
+/* ============================================================================
+   Voice-over: load + auto-sync line reveals to the spoken words
+   ========================================================================== */
+let actx = null; const getCtx = () => actx || (actx = new (window.AudioContext || window.webkitAudioContext)());
+function speechSegments(buf) {
+  const x = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.floor(sr * .01), env = [];
+  for (let i = 0; i + hop <= x.length; i += hop) { let s = 0; for (let j = 0; j < hop; j++) s += x[i + j] * x[i + j]; env.push(Math.sqrt(s / hop)); }
+  const peak = Math.max(...env, 1e-6), th = Math.max(.012, peak * .1), segs = []; let cur = null, gapN = 0;
+  env.forEach((v, i) => { if (v > th) { if (!cur) cur = { s: i / 100, e: i / 100 }; cur.e = i / 100; gapN = 0; } else if (cur && ++gapN > 8) { segs.push(cur); cur = null; } });
+  if (cur) segs.push(cur); return segs;
+}
+function autoSync() {
+  if (!voice || !voice.segs.length) return toast('No speech found in that audio');
+  const segs = voice.segs, start = segs[0].s, end = segs[segs.length - 1].e;
+  const tot = S.lines.reduce((a, l) => a + l.text.length, 0); let cum = 0;
+  const times = S.lines.map(L => {
+    const target = start + (end - start) * cum / tot; cum += L.text.length;
+    let best = segs[0]; for (const sg of segs) if (Math.abs(sg.s - target) < Math.abs(best.s - target)) best = sg;
+    return Math.abs(best.s - target) < .3 ? Math.max(0, best.s - .02) : Math.max(0, target - .02);
+  });
+  for (let i = 1; i < times.length; i++) if (times[i] < times[i - 1] + .12) times[i] = times[i - 1] + .12;
+  voiceTimes = times; computeLayout(); redrawAll(); toast('Lines synced to the voice'); replay();
+}
+
+/* ============================================================================
+   UI: version cards, stage playback, hover previews
+   ========================================================================== */
+const grid = document.getElementById('grid'), stage = document.getElementById('stage');
+const cards = VERSIONS.map((v, i) => {
+  const el = document.createElement('div'); el.className = 'vcard';
+  el.innerHTML = `<div class="thumb"><canvas width="640" height="360"></canvas></div><div class="vmeta"><b>${i + 1}. ${v.name}</b>${v.tag ? `<span class="tag">${v.tag}</span>` : ''}</div><p class="vdesc">${v.desc}</p><p class="vsfx">${v.sfx}</p>`;
+  grid.appendChild(el); const cv = el.querySelector('canvas');
+  el.addEventListener('mouseenter', () => { hoverIdx = i; hoverStart = performance.now(); });
+  el.addEventListener('mouseleave', () => { if (hoverIdx === i) { hoverIdx = -1; drawPoster(i); } });
+  el.addEventListener('click', () => select(i, true));
+  return { el, cv };
+});
+let sel = 0, hoverIdx = -1, hoverStart = 0, playing = null; // playing: {vi, t0 (ctx time) | perf, sound, nodes}
+const poster = () => S.flashAt - .15;
+function drawPoster(i) { renderFrame(cards[i].cv, i, poster()); }
+function redrawAll() { cards.forEach((_, i) => { if (i !== hoverIdx) drawPoster(i); }); if (!playing) renderFrame(stage, sel, poster()); }
+
+function select(i, play) {
+  sel = i; cards.forEach((c, k) => c.el.classList.toggle('sel', k === i));
+  document.getElementById('vname').textContent = `${i + 1}. ${VERSIONS[i].name}`;
+  if (play) startPlay(true); else renderFrame(stage, sel, poster());
+}
+async function startPlay(withSound) {
+  stopPlay();
+  const vi = sel, soundOn = withSound && !mutedPreview;
+  const p = { vi, sound: soundOn, started: performance.now(), nodes: [] };
+  if (soundOn) {
+    try {
+      const c = getCtx(); await c.resume();
+      const sb = await sfxFor(vi);
+      const t0 = c.currentTime + .08, gs = c.createGain(); gs.gain.value = ctl.sfxvol.value / 100; gs.connect(c.destination);
+      const s1 = c.createBufferSource(); s1.buffer = sb; s1.connect(gs); s1.start(t0); p.nodes.push(s1, gs);
+      if (voice) { const s2 = c.createBufferSource(), gv = c.createGain(); gv.gain.value = 1; s2.buffer = voice.buffer; s2.connect(gv); gv.connect(c.destination); s2.start(t0); p.nodes.push(s2, gv); }
+      p.audioT0 = t0;
+    } catch (e) { console.warn(e); p.sound = false; }
+  }
+  p.started = performance.now(); playing = p;
+}
+function stopPlay() { if (playing) { playing.nodes.forEach(n => { try { n.stop && n.stop(); n.disconnect(); } catch (_) {} }); playing = null; } }
+function replay() { startPlay(!mutedPreview); }
+let mutedPreview = false;
+
+document.getElementById('play').onclick = () => { mutedPreview = false; document.getElementById('mute').textContent = 'Preview muted'; startPlay(true); };
+document.getElementById('mute').onclick = () => { mutedPreview = true; startPlay(false); };
+document.getElementById('sfxsave').onclick = async () => {
+  const b = wavBlob(await sfxFor(sel)); const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = `intro-sfx-${VERSIONS[sel].name.toLowerCase().replace(/\s+/g, '-')}.wav`; a.click(); toast('SFX saved');
+};
+document.addEventListener('keydown', e => { if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); startPlay(true); } });
+
+// controls
+const onChange = () => { document.getElementById('sizeval').textContent = ctl.size.value + '%'; document.getElementById('stagval').textContent = (ctl.stagger.value / 100).toFixed(2) + ' s'; document.getElementById('sfxval').textContent = ctl.sfxvol.value + '%'; };
+['title', 'accent', 'white', 'font', 'size', 'stagger'].forEach(k => ctl[k].addEventListener('input', () => { if (k === 'title' || k === 'stagger') voiceTimes = null; onChange(); computeLayout(); redrawAll(); }));
+ctl.sfxvol.addEventListener('input', () => { onChange(); if (playing && playing.nodes[1]) playing.nodes[1].gain.value = ctl.sfxvol.value / 100; });
+ctl.night.addEventListener('change', () => document.body.classList.toggle('night', ctl.night.checked));
+ctl.rim.addEventListener('change', () => { computeLayout(); redrawAll(); });
+document.getElementById('preset').addEventListener('change', e => {
+  const [a, w] = e.target.value.split('|'); ctl.accent.value = a; ctl.white.value = w; computeLayout(); redrawAll();
+});
+ctl.font.addEventListener('change', async () => { await loadFont(); computeLayout(); redrawAll(); });
+ctl.voice.addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const buf = await getCtx().decodeAudioData(await f.arrayBuffer());
+    voice = { buffer: buf, name: f.name, segs: speechSegments(buf) };
+    document.getElementById('voicestate').textContent = `${f.name} · ${buf.duration.toFixed(1)} s · ${voice.segs.length} spoken phrases found`;
+    document.getElementById('sync').disabled = false; document.getElementById('clearvoice').disabled = false;
+    computeLayout(); autoSync();
+  } catch (err) { toast('Could not read that audio file'); console.error(err); }
+});
+document.getElementById('sync').onclick = autoSync;
+document.getElementById('clearvoice').onclick = () => { voice = null; voiceTimes = null; ctl.voice.value = ''; document.getElementById('voicestate').textContent = 'No voice loaded — lines reveal on a fixed beat.'; document.getElementById('sync').disabled = true; document.getElementById('clearvoice').disabled = true; computeLayout(); redrawAll(); };
+
+function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 1800); }
+
+async function loadFont() {
+  const name = ctl.font.value.replace(/'/g, '');
+  const st = document.getElementById('fontstate');
+  try {
+    await Promise.race([document.fonts.load(`900 80px ${ctl.font.value}`), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3500))]);
+    const ok = document.fonts.check(`900 80px ${ctl.font.value}`);
+    st.textContent = ok ? `${name} loaded ✓` : `${name} unavailable (offline?) — using Arial Black`;
+  } catch (e) { st.textContent = `${name} unavailable (offline?) — using Arial Black`; }
+}
+
+// main loop: stage (when playing) + hovered thumbnail (muted loop)
+function frame(now) {
+  const prog = document.getElementById('scrubfill');
+  if (playing) {
+    const c = actx; let t = playing.sound && playing.audioT0 != null ? c.currentTime - playing.audioT0 : (now - playing.started) / 1000 - .05;
+    if (t > S.total + .5) { stopPlay(); renderFrame(stage, sel, poster()); prog.style.width = '100%'; }
+    else { renderFrame(stage, sel, Math.max(0, t)); prog.style.width = (clamp(t / S.total) * 100).toFixed(1) + '%'; }
+  } else prog.style.width = '0';
+  if (hoverIdx >= 0) {
+    const period = S.total + .7, t = ((now - hoverStart) / 1000) % period; renderFrame(cards[hoverIdx].cv, hoverIdx, t);
+  }
+  requestAnimationFrame(frame);
+}
+
+// boot
+(async function boot() {
+  onChange(); computeLayout(); select(0, false); redrawAll();
+  await loadFont(); computeLayout(); redrawAll();
+  requestAnimationFrame(frame);
+  window.__lab = { VERSIONS, get S() { return S; }, renderFrame, stage, cards, select, computeLayout, redrawAll, SFX, sfxFor, ctl };
+})();
+</script>
+</body>
+</html>

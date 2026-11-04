@@ -44,6 +44,17 @@ const getMediaDuration = (filePath: string): Promise<number> => {
   });
 };
 
+// Duration + audio layout of a finished file (used to match the intro's audio to the film's).
+const probeAV = (filePath: string): Promise<{ dur: number; audio: { rate: number; ch: number } | null }> =>
+  new Promise((resolve) => {
+    exec(`"${ffmpegPath}" -i "${filePath}"`, (_err, _stdout, stderr) => {
+      const d = stderr.match(/Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/);
+      const dur = d ? parseInt(d[1], 10) * 3600 + parseInt(d[2], 10) * 60 + parseFloat(d[3]) : 0;
+      const a = stderr.match(/Audio: [^\n]*?, (\d+) Hz, (mono|stereo|[\d.]+)/);
+      resolve({ dur, audio: a ? { rate: parseInt(a[1], 10), ch: a[2] === "mono" ? 1 : 2 } : null });
+    });
+  });
+
 // ---------- Frame-grid timeline (cut-accuracy fix) ----------
 // Output is 30fps, so every cut can only land on a whole frame: a script
 // timestamp like 00:18:14.582 sits inside frame 17 (0.5667s-0.6000s) and is
@@ -307,10 +318,22 @@ const setJobProgress = (jobId: string, progress: number, stage?: string, detail?
   broadcast(jobId, "progress", { progress: j.progress, eta: j.eta, stage: j.stage, detail: j.detail });
 };
 
-// Run ffmpeg with timeout + captured stderr. Never hangs forever (old bug:
-// xfade with offset=0 + exact-duration inputs waited for frames indefinitely).
+// A single ffmpeg process may never run longer than this, progress or not
+// (runaway guard). Override with FFMPEG_HARD_CAP_MIN. Default: 6 hours.
+const FFMPEG_HARD_CAP_MS = Math.max(5, Number(process.env.FFMPEG_HARD_CAP_MIN) || 360) * 60_000;
+
+// Run ffmpeg with a PROGRESS-AWARE watchdog + captured stderr.
+//
+// `timeoutMs` is the longest ffmpeg may go WITHOUT making progress (its
+// "frame= / size= / time=" status line must keep changing), not a wall-clock
+// budget for the whole run. The old fixed wall-clock cap killed healthy long
+// jobs: re-encoding 51 min of 24-bit WAV to AAC needs ~5 min on a busy machine
+// and was SIGKILLed at the 300s mark with 95% done — twice. A genuine hang
+// (old bug: xfade with offset=0 + exact-duration inputs waited for frames
+// forever) stops advancing the status line, so it is still caught after
+// `timeoutMs`; FFMPEG_HARD_CAP_MS bounds everything else.
 const runFfmpeg = (args: string[], opts: { jobDir: string; label: string; timeoutMs?: number }): Promise<void> => {
-  const timeoutMs = opts.timeoutMs ?? 180000;
+  const stallMs = opts.timeoutMs ?? 180000;
   return new Promise((resolve, reject) => {
     const started = Date.now();
     let proc: any;
@@ -320,24 +343,51 @@ const runFfmpeg = (args: string[], opts: { jobDir: string; label: string; timeou
       return reject(new Error(`${opts.label} failed to spawn: ${e.message}`));
     }
     let stderr = "";
-    const timer = setTimeout(() => {
-      stderr += `\n[TIMEOUT after ${timeoutMs}ms]`;
-      appendLog(opts.jobDir, "ffmpeg.log", `[TIMEOUT] ${opts.label}\nCMD: ${args.join(" ")}\nTAIL:\n${stderr.slice(-4000)}`);
+    let settled = false;
+    let lastSig = "";
+    let lastProgressAt = Date.now();
+    const lastOf = (re: RegExp, s: string): string => {
+      const m = s.match(re);
+      return m ? m[m.length - 1] : "";
+    };
+    const abort = (why: string) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(watchdog);
+      stderr += `\n[TIMEOUT: ${why}]`;
+      appendLog(opts.jobDir, "ffmpeg.log", `[TIMEOUT] ${opts.label} — ${why}\nCMD: ${args.join(" ")}\nTAIL:\n${stderr.slice(-4000)}`);
       try { proc.kill("SIGKILL"); } catch {}
-      reject(new Error(`${opts.label} timed out after ${Math.round(timeoutMs / 1000)}s. See output/logs/ffmpeg.log`));
-    }, timeoutMs);
-    try { (timer as any).unref?.(); } catch {}
+      reject(new Error(`${opts.label} timed out (${why}). See output/logs/ffmpeg.log`));
+    };
+    const watchdog = setInterval(() => {
+      const now = Date.now();
+      if (now - started > FFMPEG_HARD_CAP_MS) {
+        abort(`exceeded the ${Math.round(FFMPEG_HARD_CAP_MS / 60000)} min hard cap`);
+      } else if (now - lastProgressAt > stallMs) {
+        abort(`no progress for ${Math.round(stallMs / 1000)}s`);
+      }
+    }, 1000);
+    try { (watchdog as any).unref?.(); } catch {}
     proc.stderr?.on("data", (d: any) => {
       stderr += d.toString();
       if (stderr.length > 20000) stderr = stderr.slice(-20000);
+      // Progress signature from the freshest status line: any change in
+      // frame / size / time counts as forward motion.
+      const tail = stderr.slice(-600);
+      const sig = lastOf(/frame=\s*\d+/g, tail) + "|" + lastOf(/size=\s*\d+/g, tail) + "|" + lastOf(/time=\s*[\d:.]+/g, tail);
+      if (sig !== lastSig) { lastSig = sig; lastProgressAt = Date.now(); }
     });
     proc.on("error", (err: any) => {
-      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      clearInterval(watchdog);
       appendLog(opts.jobDir, "ffmpeg.log", `[SPAWN-ERROR] ${opts.label}: ${err.message}`);
       reject(new Error(`${opts.label} spawn error: ${err.message}`));
     });
     proc.on("close", (code: number) => {
-      clearTimeout(timer);
+      if (settled) return; // already rejected by the watchdog; its kill lands here
+      settled = true;
+      clearInterval(watchdog);
       const ms = Date.now() - started;
       if (code === 0) {
         // Per-ffmpeg timing on the perf log: lets speedup phases see exactly
@@ -508,6 +558,87 @@ app.get("/api/init-job", (req, res) => {
   const jobDir = path.join(UPLOAD_DIR, jobId);
   fs.mkdirSync(jobDir, { recursive: true });
   res.json({ jobId, serverVersion: SERVER_API_VERSION });
+});
+
+// ---- Intro title card uploads ------------------------------------------------
+// The browser renders the title card frame by frame (the very same canvas code as the live preview) and
+// sends JPEG frames + one WAV. /api/generate then encodes them and splices the clip in front of the film.
+const INTRO_MAX_FRAMES = 3000; // 100 s at 30 fps — far above any title card
+const introRaw = (limit: string) => express.raw({ type: () => true, limit });
+const introJobDir = (req: any, res: any): string | null => {
+  const jobId = String(req.query.jobId || "");
+  if (!CHUNK_JOB_ID.test(jobId)) { res.status(400).json({ error: "Bad job id" }); return null; }
+  const dir = path.join(UPLOAD_DIR, jobId);
+  if (!fs.existsSync(dir)) { res.status(400).json({ error: "Job directory not found" }); return null; }
+  return dir;
+};
+app.post("/api/intro/frame", introRaw("24mb"), (req: any, res: any) => {
+  const dir = introJobDir(req, res); if (!dir) return;
+  const i = Number(req.query.i), body = req.body as Buffer;
+  if (!Number.isInteger(i) || i < 0 || i >= INTRO_MAX_FRAMES) return res.status(400).json({ error: "Bad frame index" });
+  if (!Buffer.isBuffer(body) || body.length < 1000 || body[0] !== 0xff || body[1] !== 0xd8) return res.status(400).json({ error: "Frame is not a JPEG" });
+  const fdir = path.join(dir, "intro_frames");
+  fs.mkdirSync(fdir, { recursive: true });
+  fs.writeFileSync(path.join(fdir, `f_${String(i).padStart(5, "0")}.jpg`), body);
+  res.json({ ok: true });
+});
+app.post("/api/intro/audio", introRaw("160mb"), (req: any, res: any) => {
+  const dir = introJobDir(req, res); if (!dir) return;
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || body.length < 64 || body.toString("ascii", 0, 4) !== "RIFF") return res.status(400).json({ error: "Intro audio must be a WAV file" });
+  fs.writeFileSync(path.join(dir, "intro_audio.wav"), body);
+  res.json({ ok: true });
+});
+
+// ---- Intro cache ---------------------------------------------------------------
+// Rendering the title card takes ~20 s in the browser. When the intro is identical to one rendered before
+// (the client sends a hash of title + look + sound + mixer + voice + renderer version) the frames and audio
+// are copied into the new job instead of being drawn and uploaded again. Newest INTRO_CACHE_KEEP are kept.
+const INTRO_CACHE_DIR = path.join(UPLOAD_DIR, "_intro_cache");
+const INTRO_CACHE_KEEP = 6;
+const INTRO_HASH = /^[a-f0-9]{32}$/;
+app.post("/api/intro/cache/use", (req: any, res: any) => {
+  const { jobId, hash } = req.body || {};
+  if (!CHUNK_JOB_ID.test(String(jobId || "")) || !INTRO_HASH.test(String(hash || ""))) return res.status(400).json({ error: "Bad request" });
+  const jobDir = path.join(UPLOAD_DIR, jobId);
+  const src = path.join(INTRO_CACHE_DIR, hash);
+  if (!fs.existsSync(jobDir)) return res.status(400).json({ error: "Job directory not found" });
+  try {
+    if (!fs.existsSync(path.join(src, "done"))) return res.json({ hit: false });
+    const meta = JSON.parse(fs.readFileSync(path.join(src, "meta.json"), "utf8"));
+    const frames = Math.floor(Number(meta.frames));
+    const have = fs.readdirSync(path.join(src, "intro_frames")).filter((f) => /^f_\d{5}\.jpg$/.test(f)).length;
+    if (!(frames > 0) || have < frames || !fs.existsSync(path.join(src, "intro_audio.wav"))) return res.json({ hit: false });
+    fs.cpSync(path.join(src, "intro_frames"), path.join(jobDir, "intro_frames"), { recursive: true });
+    fs.copyFileSync(path.join(src, "intro_audio.wav"), path.join(jobDir, "intro_audio.wav"));
+    fs.utimesSync(src, new Date(), new Date()); // most-recently-used survives pruning
+    res.json({ hit: true, frames });
+  } catch (e: any) {
+    res.json({ hit: false, note: String(e?.message || e).slice(0, 120) }); // a bad cache entry must never block a render
+  }
+});
+app.post("/api/intro/cache/save", (req: any, res: any) => {
+  const { jobId, hash } = req.body || {};
+  const frames = Math.floor(Number((req.body || {}).frames));
+  if (!CHUNK_JOB_ID.test(String(jobId || "")) || !INTRO_HASH.test(String(hash || "")) || !(frames > 0) || frames > INTRO_MAX_FRAMES) return res.status(400).json({ error: "Bad request" });
+  const jobDir = path.join(UPLOAD_DIR, jobId);
+  const dst = path.join(INTRO_CACHE_DIR, hash);
+  try {
+    const fdir = path.join(jobDir, "intro_frames"), wav = path.join(jobDir, "intro_audio.wav");
+    const have = fs.existsSync(fdir) ? fs.readdirSync(fdir).filter((f) => /^f_\d{5}\.jpg$/.test(f)).length : 0;
+    if (have < frames || !fs.existsSync(wav)) return res.status(400).json({ error: "Intro is incomplete" });
+    fs.rmSync(dst, { recursive: true, force: true });
+    fs.mkdirSync(dst, { recursive: true });
+    fs.cpSync(fdir, path.join(dst, "intro_frames"), { recursive: true });
+    fs.copyFileSync(wav, path.join(dst, "intro_audio.wav"));
+    fs.writeFileSync(path.join(dst, "meta.json"), JSON.stringify({ frames, created: Date.now() }));
+    fs.writeFileSync(path.join(dst, "done"), "1"); // written last: a half-copied entry is never used
+    const entries = fs.readdirSync(INTRO_CACHE_DIR).map((n) => ({ n, t: fs.statSync(path.join(INTRO_CACHE_DIR, n)).mtimeMs })).sort((a, b) => b.t - a.t);
+    for (const old of entries.slice(INTRO_CACHE_KEEP)) fs.rmSync(path.join(INTRO_CACHE_DIR, old.n), { recursive: true, force: true });
+    res.json({ ok: true });
+  } catch (e: any) {
+    res.status(500).json({ error: String(e?.message || e).slice(0, 160) });
+  }
 });
 
 // Upload images in batch
@@ -889,7 +1020,7 @@ app.post("/api/cancel/:jobId", (req, res) => {
 });
 
 app.post("/api/generate", async (req, res) => {
-  const { jobId, durations, transitions, transitionDurations, transitionDuration, outputMode, motion, slides, sfx, clipVolumes } = req.body;
+  const { jobId, durations, transitions, transitionDurations, transitionDuration, outputMode, motion, slides, sfx, clipVolumes, intro } = req.body;
   if (!jobId || !durations || !Array.isArray(durations)) {
     return res.status(400).json({ error: "Invalid payload" });
   }
@@ -1179,11 +1310,16 @@ app.post("/api/generate", async (req, res) => {
   // Every output chunk gets the exact audio slice matching its video timeline,
   // sliced from one continuous full-length track. No chunk is ever mute and
   // video is never truncated to fit audio (the old mute/second-chunk bug).
-  const concatAudios = async (audioPaths: string[], outPath: string): Promise<number> => {
+  // `trimTo` (seconds) folds the trim into the SAME encode pass. Long
+  // voice-overs are expensive to re-encode (51 min of 24-bit WAV ≈ 2-5 min),
+  // so the old concat -> trim two-pass flow doubled that cost for nothing.
+  const concatAudios = async (audioPaths: string[], outPath: string, trimTo?: number): Promise<number> => {
     const listPath = outPath + ".txt";
     fs.writeFileSync(listPath, audioPaths.map(p => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'\n`).join(""));
     await runFfmpeg(["-y", "-nostdin", "-f", "concat", "-safe", "0", "-i", listPath,
+      ...(trimTo && trimTo > 0 ? ["-t", trimTo.toString()] : []),
       "-c:a", "aac", "-b:a", "192k", outPath],
+      // timeoutMs = max time WITHOUT progress (see runFfmpeg), not a total cap.
       { jobDir, label: "concat_audios", timeoutMs: 300000 });
     return getMediaDuration(outPath);
   };
@@ -1287,6 +1423,60 @@ app.post("/api/generate", async (req, res) => {
     ], { jobDir, label: "mix_audio_layers", timeoutMs: 300000 });
   };
 
+  // ---- Intro title card (optional) ---------------------------------------------------
+  // Frames + audio were uploaded by the browser. They are encoded with the SAME encoder settings as the
+  // film, the intro's audio is matched to the finished first chunk, and the clip is spliced in front by
+  // stream-copy concat — the film itself is never re-encoded, and its own audio simply starts after the
+  // intro, so the title keeps its own sound.
+  let introSpec: { frames: number; dir: string; wav: string | null; dur: number } | null = null;
+  const applyIntro = async (chunkPath: string) => {
+    if (!introSpec) return;
+    const spec = introSpec;
+    setJobProgress(jobId, Math.max((jobs.get(jobId) as any)?.progress ?? 0, 86), "adding intro", "Adding your title card to the film...");
+    let info = await probeAV(chunkPath);
+    if (!info.audio) { // a silent film still needs an audio track so the intro's sound can be joined
+      const fixed = path.join(jobDir, "chunk_silent_fix.mp4");
+      await runFfmpeg(["-y", "-nostdin", "-i", chunkPath, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", fixed],
+        { jobDir, label: "intro_silent_fix", timeoutMs: 300000 });
+      fs.renameSync(fixed, chunkPath);
+      info = await probeAV(chunkPath);
+    }
+    const rate = info.audio?.rate || 48000, ch = info.audio?.ch || 2;
+    const introClip = path.join(jobDir, "intro_enc.mp4");
+    const buildIntro = () => [
+      "-y", "-nostdin", "-framerate", "30", "-start_number", "0", "-i", path.join(spec.dir, "f_%05d.jpg"),
+      ...(spec.wav ? ["-i", spec.wav] : ["-f", "lavfi", "-i", `anullsrc=r=${rate}:cl=${ch === 1 ? "mono" : "stereo"}`]),
+      "-vf", "scale=1920:1080:flags=bicubic,format=yuv420p", "-r", "30",
+      ...vEncArgs("hold"),
+      "-c:a", "aac", "-b:a", "192k", "-ar", String(rate), "-ac", String(ch), "-af", "apad",
+      "-t", spec.dur.toFixed(3), introClip,
+    ];
+    await runVideoFfmpeg(buildIntro, { jobDir, label: "intro_encode", timeoutMs: 180000 });
+    const q = (p: string) => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'\n`;
+    const list = path.join(jobDir, "intro_concat.txt");
+    fs.writeFileSync(list, q(introClip) + q(chunkPath));
+    const joined = path.join(jobDir, "chunk_with_intro.mp4");
+    const want = spec.dur + info.dur;
+    let ok = false;
+    try {
+      await runFfmpeg(["-y", "-nostdin", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", joined],
+        { jobDir, label: "intro_join (copy)", timeoutMs: 900000 });
+      const got = (await probeAV(joined)).dur;
+      ok = Math.abs(got - want) < 0.5;
+      if (!ok) appendLog(jobDir, "ffmpeg.log", `[intro join] stream-copy gave ${got.toFixed(2)}s, expected ${want.toFixed(2)}s — re-encoding the join`);
+    } catch (e) {
+      appendLog(jobDir, "ffmpeg.log", `[intro join] stream-copy failed, re-encoding the join: ${(e as Error).message}`);
+    }
+    if (!ok) { // safe fallback: slower, always correct
+      await runVideoFfmpeg(() => ["-y", "-nostdin", "-f", "concat", "-safe", "0", "-i", list, ...vEncArgs("fb"),
+        "-c:a", "aac", "-b:a", "192k", "-ar", String(rate), "-ac", String(ch), joined],
+        { jobDir, label: "intro_join (re-encode)", timeoutMs: 3600000 });
+    }
+    fs.renameSync(joined, chunkPath);
+    perfMark(jobDir, perfT0, `intro added (${spec.dur.toFixed(1)}s, ${spec.frames} frames)`);
+  };
+
   try {
     const files = fs.readdirSync(jobDir);
     const rawImages = files
@@ -1301,6 +1491,19 @@ app.post("/api/generate", async (req, res) => {
 
     if (rawImages.length === 0) {
       throw new Error("No media found for job");
+    }
+    // Intro title card: refuse to start with half a clip rather than render a stuttering intro.
+    if (intro && typeof intro === "object" && Number(intro.frames) > 0) {
+      const frames = Math.floor(Number(intro.frames));
+      const dir = path.join(jobDir, "intro_frames");
+      let have = 0;
+      try { have = fs.readdirSync(dir).filter((f) => /^f_\d{5}\.jpg$/.test(f)).length; } catch { /* none uploaded */ }
+      if (frames > INTRO_MAX_FRAMES || have < frames) {
+        throw new Error(`The intro title card was not fully uploaded (${have}/${frames} frames). Press Render again.`);
+      }
+      const wav = path.join(jobDir, "intro_audio.wav");
+      introSpec = { frames, dir, wav: fs.existsSync(wav) ? wav : null, dur: frames / 30 };
+      perfMark(jobDir, perfT0, `intro requested (${frames} frames, audio=${introSpec.wav ? "yes" : "no"})`);
     }
     // Every raw asset is either a still or a video clip. Videos follow the
     // same timeline slots as stills — but are trimmed from their first frame
@@ -1678,19 +1881,64 @@ app.post("/api/generate", async (req, res) => {
       .map((p, i) => (p ? { at: unitStartAt[i], file: p, vol: 1, sliceStart: 0, sliceDur: 0, centered: false } : null))
       .filter((x): x is { at: number; file: string; vol: number; sliceStart: number; sliceDur: number; centered: boolean } => !!x);
 
+    // The soundtrack concat + AAC encode does not depend on the video, only on an UPPER BOUND of its length
+    // (it is trimmed to it). So it starts in the background as soon as the timeline is planned and runs
+    // while the frames render, instead of queueing behind them (on a 51 min soundtrack that is ~5 min saved).
+    // It is still ONE AAC pass over the same audio; when the video is done the exact length is checked and
+    // anything unexpected falls back to the original serial path, so this can only ever save time.
+    let earlyAudio: Promise<{ path: string; dur: number } | null> | null = null;
+    let earlyLimit = 0;
+    const startAudioEarly = (plannedTotal: number) => {
+      if (earlyAudio || audioFiles.length === 0 || !audioDurations.every(d => d > 0) || !(plannedTotal > 0)) return;
+      earlyLimit = plannedTotal + 10 + plannedTotal * 0.01;   // transitions/rounding can only move the real length by a few frames
+      const earlyPath = path.join(jobDir, "full_audio_early.m4a");
+      earlyAudio = concatAudios(audioFiles.map(f => path.join(jobDir, f)), earlyPath, earlyLimit)
+        .then((dur) => { perfMark(jobDir, perfT0, `audio encode finished in the background (${dur.toFixed(1)}s)`); return { path: earlyPath, dur }; })
+        .catch((e: any) => { appendLog(jobDir, "ffmpeg.log", `[early audio failed, will redo after the video] ${e?.message ?? e}`); return null; });
+      perfMark(jobDir, perfT0, "audio encode started in the background");
+    };
+
     // One continuous full-length track: soundtrack bed -> clip audio -> SFX.
     // Both render modes slice this per chunk, so clip audio lands identically
     // whether the timeline went through the concat path or xfade runs.
     const prepareFullAudio = async (totalVideoDur: number): Promise<string | null> => {
       let fullAudio: string | null = null;
       if (audioFiles.length > 0) {
-        setJobProgress(jobId, 62, "preparing audio", "Combining audio tracks...");
-        const combinedPath = path.join(jobDir, "combined_audio.m4a");
-        const combinedDur = await concatAudios(audioFiles.map(f => path.join(jobDir, f)), combinedPath);
         const fullPath = path.join(jobDir, "full_audio.m4a");
-        setJobProgress(jobId, 64, "preparing audio", combinedDur < totalVideoDur ? "Looping audio to cover full video..." : "Trimming audio to video length...");
-        await buildFullAudio(combinedPath, combinedDur, totalVideoDur, fullPath);
+        const audioPaths = audioFiles.map(f => path.join(jobDir, f));
+        const probedTotal = audioDurations.reduce((a, b) => a + b, 0);
+        let reused = false;
+        if (earlyAudio) {
+          setJobProgress(jobId, 62, "preparing audio", "Finishing the audio track (it was encoding while the video rendered)...");
+          const early = await earlyAudio;
+          if (early) {
+            if (early.dur >= totalVideoDur - 0.05) {
+              // Covers the whole video: this is exactly the track the serial path would have produced.
+              fullAudio = early.path; reused = true;
+            } else if (probedTotal <= earlyLimit) {
+              // Whole soundtrack, genuinely shorter than the video: loop it, same call as the serial path.
+              setJobProgress(jobId, 64, "preparing audio", "Looping audio to cover full video...");
+              await buildFullAudio(early.path, early.dur, totalVideoDur, fullPath);
+              fullAudio = fullPath; reused = true;
+            }
+            // else: the early encode was cut at its safety limit and the video turned out longer -> redo below.
+          }
+        }
+        if (!reused) {
+        if (audioDurations.every(d => d > 0) && probedTotal >= totalVideoDur - 0.05) {
+          // Audio already covers the video: concat + trim + AAC in ONE pass
+          // (a 51 min track used to be encoded twice, ~doubling this stage).
+          setJobProgress(jobId, 62, "preparing audio", "Combining and trimming audio to video length (long audio can take a few minutes)...");
+          await concatAudios(audioPaths, fullPath, totalVideoDur);
+        } else {
+          setJobProgress(jobId, 62, "preparing audio", "Combining audio tracks (long audio can take a few minutes)...");
+          const combinedPath = path.join(jobDir, "combined_audio.m4a");
+          const combinedDur = await concatAudios(audioPaths, combinedPath);
+          setJobProgress(jobId, 64, "preparing audio", combinedDur < totalVideoDur ? "Looping audio to cover full video..." : "Trimming audio to video length...");
+          await buildFullAudio(combinedPath, combinedDur, totalVideoDur, fullPath);
+        }
         fullAudio = fullPath;
+        }
       }
       if (clipLayers.length > 0) {
         setJobProgress(jobId, 66, "mixing audio", `Mixing original audio from ${clipLayers.length} clip${clipLayers.length === 1 ? "" : "s"}...`);
@@ -1712,6 +1960,8 @@ app.post("/api/generate", async (req, res) => {
 
     const job: any = jobs.get(jobId);
     if (job) job.chunks = [];
+
+    startAudioEarly(finalDurations.reduce((a, b) => a + b, 0));
 
     if (!hasActiveTransitions) {
       // MODE A: fast concat demuxer. Video is rendered WITHOUT audio first;
@@ -1819,6 +2069,7 @@ app.post("/api/generate", async (req, res) => {
           const chunkFileName = `chunk_${c.toString().padStart(3, "0")}.mp4`;
           const chunkOutPath = path.join(jobDir, chunkFileName);
           await muxVideoAudio(chunk.tmpVideo, slice, chunkOutPath, `mux_${c}`);
+          if (c === 0) await applyIntro(chunkOutPath); // before the client is told the chunk exists
           urls[c] = `/api/video/job/${jobId}/${chunkFileName}`;
           broadcast(jobId, "chunk_ready", { chunkUrl: urls[c] });
           muxDone++;
@@ -2081,6 +2332,7 @@ app.post("/api/generate", async (req, res) => {
           const chunkFileName = `chunk_${c.toString().padStart(3, "0")}.mp4`;
           const chunkOutPath = path.join(jobDir, chunkFileName);
           await muxVideoAudio((chunk as any).tmpVideo, (chunk as any).slice, chunkOutPath, `mux_${c}`);
+          if (c === 0) await applyIntro(chunkOutPath); // before the client is told the chunk exists
           urls[c] = `/api/video/job/${jobId}/${chunkFileName}`;
           broadcast(jobId, "chunk_ready", { chunkUrl: urls[c] });
           muxDone++;

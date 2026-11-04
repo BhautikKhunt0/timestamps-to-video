@@ -9,6 +9,10 @@ import { parseTimestamps } from "./utils/parser";
 import { planMotion, motionBadge, introCutoff, MOTION_INTRO_SECONDS } from "./utils/motion";
 import type { SlideEnter } from "./utils/slides";
 import { appendInUploadOrder } from "./utils/imorder";
+import IntroStep from "./IntroStep";
+import { loadIntroConfig, saveIntroConfig, type IntroConfig } from "./utils/intro/config";
+import { prepareIntro } from "./utils/intro/prepare";
+import { renderAndUploadIntro } from "./utils/intro/export";
 
 const TRANSITIONS_CONFIG = [
   { id: "none", name: "Hard Cut", icon: Scissors, color: "text-neutral-400", border: "border-neutral-700/60", bg: "bg-neutral-800" },
@@ -36,8 +40,11 @@ const STEPS = [
   { label: "Footage" },
   { label: "Timeline" },
   { label: "Motion" },
+  { label: "Intro" },
   { label: "Editor" }
 ];
+const LAST_STEP = STEPS.length - 1;      // the Editor
+const INTRO_STEP = LAST_STEP - 1;
 
 const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, "0");
 
@@ -578,7 +585,12 @@ export default function App() {
   );
 
   // ── Design-only view state (no business logic) ──────────────────
-  const [view, setView] = useState(0);              // 0 Footage · 1 Timeline · 2 Motion · 3 Editor
+  const [view, setView] = useState(0);              // 0 Footage · 1 Timeline · 2 Motion · 3 Intro · 4 Editor
+  // Opening title card (optional): settings persist across films; the voice-over file is per session.
+  const [introCfg, setIntroCfg] = useState<IntroConfig>(loadIntroConfig);
+  const [introVoice, setIntroVoice] = useState<File | null>(null);
+  useEffect(() => { saveIntroConfig(introCfg); }, [introCfg]);
+  const introActive = introCfg.enabled && introCfg.title.trim().length > 0;
   const [activeVideo, setActiveVideo] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -1385,6 +1397,22 @@ export default function App() {
         throw new Error("The server is running an older build without video upload support. Stop it and restart `npm run dev` (or rebuild with `npm run build` then `npm start`), then refresh this page.");
       }
 
+      // Opening title card: rendered here with the very code the live preview runs, then uploaded with the job.
+      // The server encodes it and splices it in front of the film; the film's own audio starts right after it.
+      let introInfo: { frames: number } | null = null;
+      if (introActive) {
+        setUploadProgress(0);
+        setUploadStatusText("Rendering intro title card…");
+        const prepIntro = await prepareIntro(introCfg, introVoice);
+        introInfo = await renderAndUploadIntro(
+          jobId, prepIntro.scene, introCfg.sound, introCfg.mix, prepIntro.voice,
+          (label, pct) => { setUploadStatusText(`${label}…`); setUploadProgress(pct); },
+          undefined,
+          { voiceSig: introVoice ? `${introVoice.name}|${introVoice.size}|${introVoice.lastModified}` : "", fontOk: prepIntro.fontOk },
+        );
+        setUploadProgress(0);
+      }
+
       setUploadStatusText("Uploading media...");
       await uploadBatchChunked(jobId, images);
 
@@ -1535,6 +1563,7 @@ export default function App() {
           slides: structActive && structSlides
             ? structSlides.map((s) => ({ images: s.imageIndices, layout: s.imageIndices.length, enter: s.enter, title: s.title }))
             : undefined,
+          intro: introInfo ? { frames: introInfo.frames } : undefined,
           outputMode
         })
       });
@@ -1546,7 +1575,12 @@ export default function App() {
       }
 
     } catch (err: any) {
-      setError(err.message || "An error occurred");
+      // A bare "Failed to fetch" means the browser could not reach the backend at all (it is not running, or
+      // it was restarted mid-upload). Say so, and say how to fix it.
+      const unreachable = err instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err?.message));
+      setError(unreachable
+        ? "Can't reach the render server. Make sure it is running (npm run dev in the project folder), then press Render again."
+        : (err.message || "An error occurred"));
       setLoading(false);
       setUploading(false);
       setActiveJobId(null);
@@ -1691,7 +1725,7 @@ export default function App() {
     videoUrls.length > 0 ? videoUrls[Math.min(activeVideo, videoUrls.length - 1)] : "";
   const hasVideo = !!currentVideoUrl;
 
-  const stepGo = (i: number) => setView(Math.max(0, Math.min(3, i)));
+  const stepGo = (i: number) => setView(Math.max(0, Math.min(LAST_STEP, i)));
 
   const clearAllImages = () => {
     setImages([]);
@@ -1726,7 +1760,7 @@ export default function App() {
   const stepper = (
     <nav className="stepper" aria-label="Project progress">
       <div className="step-track">
-        <div className="step-fill" style={{ width: `${(view / 3) * 100}%` }} />
+        <div className="step-fill" style={{ width: `${(view / LAST_STEP) * 100}%` }} />
       </div>
       {STEPS.map((s, i) => (
         <button
@@ -1737,7 +1771,8 @@ export default function App() {
         >
           <span className="step-dot">
             {i < view ? <CheckCircle2 className="ic ic-12" /> : <i>{i + 1}</i>}
-            {i === 3 && loading && <span className="step-live" />}
+            {i === LAST_STEP && loading && <span className="step-live" />}
+            {i === INTRO_STEP && introActive && !(i === LAST_STEP && loading) && <span className="step-live on" title="Intro title card is on" />}
           </span>
           <span className="step-lbl">{s.label}</span>
         </button>
@@ -1753,9 +1788,9 @@ export default function App() {
           {STEPS[view - 1].label}
         </button>
       )}
-      {view < 3 && (
+      {view < LAST_STEP && (
         <button type="button" className="btn btn-accent" onClick={() => stepGo(view + 1)}>
-          {view === 0 ? "Continue to Timeline" : view === 1 ? "Continue to Motion" : "Open Editor"}
+          {view === 0 ? "Continue to Timeline" : view === 1 ? "Continue to Motion" : view === 2 ? "Continue to Intro" : "Open Editor"}
           <ArrowRight className="ic ic-14" />
         </button>
       )}
@@ -3306,7 +3341,18 @@ export default function App() {
                 <div className="spec-row"><span>Codec</span><b>H.264 + AAC</b></div>
                 <div className="spec-row"><span>Resolution</span><b>1920 × 1080</b></div>
                 <div className="spec-row"><span>Frame rate</span><b>30 fps</b></div>
+                <div className="spec-row">
+                  <span>Intro</span>
+                  <b className={introActive ? "ok-t" : ""}>
+                    {introActive ? "Title card" : "Off"}
+                  </b>
+                </div>
               </div>
+              {!loading && videoUrls.length === 0 && (
+                <button type="button" className="mini-btn wide" style={{ marginTop: 8 }} onClick={() => stepGo(INTRO_STEP)}>
+                  {introActive ? "Edit intro title card" : "Add an intro title card"}
+                </button>
+              )}
             </section>
 
             {loading && (
@@ -3447,7 +3493,7 @@ export default function App() {
   );
 
   return (
-    <div className={`app ${view === 3 ? "app-editor" : ""}`}>
+    <div className={`app ${view === LAST_STEP ? "app-editor" : ""}`}>
       <header className="topbar">
         <div className="tb-left">
           <span className="brand">
@@ -3464,7 +3510,10 @@ export default function App() {
       {view === 0 && footageView}
       {view === 1 && timelineView}
       {view === 2 && motionView}
-      {view === 3 && editorView}
+      {view === INTRO_STEP && (
+        <IntroStep cfg={introCfg} setCfg={setIntroCfg} voiceFile={introVoice} setVoiceFile={setIntroVoice} locked={loading} />
+      )}
+      {view === LAST_STEP && editorView}
 
       <input
         type="file"
