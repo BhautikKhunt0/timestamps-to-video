@@ -572,7 +572,16 @@ const outTail = `setsar=1,format=yuv420p`;
  *   source_x = canvas_x/s + (iw - 2560/s)/2   (the cover's centred overflow crop)
  * `dithering=none` and `sigmoid=false` keep the picture free of added noise / nonlinear scaling.
  */
-const GPU_SCALER = "catmull_rom";
+// Scaler choice is measured, not assumed (14 real shots, lossless, vs an independent float Lanczos-4 reference of the
+// planned window; plus hard mid-grey edges at sub-pixel phase, so nothing clips). CPU path = today's output:
+//                      PSNR   SSIM    edge 10-90%   halo over/under   x-jitter
+//   CPU crop/zoompan   40.2   .9935   1.481 px      7.2% / 7.6%       0.23 px
+//   catmull_rom        44.4   .9963   1.398 px      6.1% / 5.9%       0.15 px   (softer than CPU by gradient)
+//   lanczos            50.1   .9984   1.364 px     10.0% / 10.0%      -         (rings MORE than CPU -> rejected)
+//   lanczos+antiring.5 48.3   .9979   1.446 px      5.0% / 5.0%       0.15 px   <- chosen: better than CPU on all
+// `antiringing` clamps the halo to the local min/max; sigmoid=false / dithering=none add no non-linearity or noise.
+const GPU_SCALER = "lanczos";
+const GPU_SCALER_OPTS = ":antiringing=0.5";
 const gpuWindow = (s: WindowCurve, D: number, tb: number): string => {
   const E = easeExpr("t", Math.max(0.1, D), tb);
   const wc = `(${f(s.w0)}+${f(s.w1 - s.w0)}*${E})`;
@@ -580,11 +589,11 @@ const gpuWindow = (s: WindowCurve, D: number, tb: number): string => {
   const cy = `(${f(s.cy0)}+${f(s.cy1 - s.cy0)}*${E})`;
   const S = `max(${MOTION_CW}/iw,${MOTION_CH}/ih)`;
   const cw = `${wc}/${S}`, ch = `${wc}*${MOTION_ASPECT}/${S}`;
-  return `hwupload,libplacebo=w=${MOTION_FW}:h=${MOTION_FH}` +
+  return `libplacebo=w=${MOTION_FW}:h=${MOTION_FH}` +
     `:crop_x='${cx}/${S}-(${cw})/2+(iw-${MOTION_CW}/${S})/2'` +
     `:crop_y='${cy}/${S}-(${ch})/2+(ih-${MOTION_CH}/${S})/2'` +
     `:crop_w='${cw}':crop_h='${ch}'` +
-    `:upscaler=${GPU_SCALER}:downscaler=${GPU_SCALER}:sigmoid=false:dithering=none:format=yuv420p,hwdownload,format=yuv420p`;
+    `:upscaler=${GPU_SCALER}:downscaler=${GPU_SCALER}${GPU_SCALER_OPTS}:sigmoid=false:dithering=none:format=yuv420p,hwdownload,format=yuv420p`;
 };
 
 export interface BranchOpts {
@@ -657,9 +666,11 @@ export function buildMotionBranch(shot: ShotMotion, opts: BranchOpts): string {
       : `${ops.pre},${feed(frames)}${ops.anim}`;
     return `${body},${outTail}` + (fc ? `,settb=AVTB${outRef}` : "");
   };
-  // GPU sub-shot: hold the frame (advancing pts, same as the CPU path), then one libplacebo pass does crop+scale.
+  // GPU sub-shot: upload the still ONCE, then hold the Vulkan frame (loop re-emits the same frame with advancing pts,
+  // exactly like the CPU path, but nothing is re-uploaded per frame: measured +20%, decoded frames bit-identical to
+  // looping first), then one libplacebo pass does crop+scale.
   const chainGpu = (curve: WindowCurve, frames: number, D: number, tb: number, outRef: string): string =>
-    `${feed(frames)}${gpuWindow(curve, D, tb)},setsar=1,settb=AVTB${outRef}`;
+    `hwupload,${feed(frames)}${gpuWindow(curve, D, tb)},setsar=1,settb=AVTB${outRef}`;
   const link = gpu ? chainGpu : chain;
 
   const p = shot.punch;

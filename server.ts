@@ -152,8 +152,11 @@ const cpuEncArgs = (kind: VideoEncKind): string[] => {
     default:      return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"];
   }
 };
+// `-profile:v main` is what the bundled ffmpeg 6.1 already writes by default; the newer GPU build defaults to High.
+// Pinning it keeps every piece of a film on ONE coding-tool set (identical PPS, identical decoded pictures —
+// verified bit-exact on a static hold), which is what makes the stream-copy joins between pieces safe.
 const gpuEncArgs = (kind: VideoEncKind): string[] => [
-  "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq",
+  "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-profile:v", "main",
   "-rc", "vbr", "-cq", NVENC_CQ[kind], "-b:v", "0",
   "-spatial-aq", "1", "-aq-strength", "8", "-pix_fmt", "yuv420p",
 ];
@@ -184,6 +187,59 @@ const ensureGpuProbe = async (): Promise<boolean> => {
   if (!GPU_ENC_PROBE) GPU_ENC_PROBE = probeGpuEncode();
   GPU_ENC = await GPU_ENC_PROBE;
   return GPU_ENC;
+};
+
+// ---- GPU motion render (Vulkan / libplacebo) ----------------------------------------------
+// Ken Burns on the CPU is the dominant render cost: ffmpeg's crop/zoompan snap to whole pixels, so every move is
+// rendered from a 4-8x supersampled canvas (10240x5760 for a push/pull) at ~10-70 fps. With a libplacebo-enabled
+// ffmpeg (bin/ffmpeg-gpu.exe, a BtbN gpl build, ~160 MB, git-ignored) the SAME camera curve (one shared easing
+// expression, see motion.ts) is sampled straight from the original image at fractional pixel positions on the
+// NVIDIA card: one resample instead of two, measured smoother (pan jitter 0.05 vs 0.11 px, zoom 0.04 vs 0.18 px)
+// and sharper, and NVENC (~330-390 fps) becomes the only limit. The graph around it (loop, concat, xfade, encode
+// settings) is unchanged. Pieces that contain no still-image motion keep using the bundled ffmpeg untouched.
+// Missing binary / no Vulkan NVIDIA device / any GPU fault => that piece (or the whole process after a hard fault)
+// quietly renders on the original CPU path. RENDER_GPU_FILTER=0 forces CPU, RENDER_GPU_FFMPEG / RENDER_GPU_VK
+// override the binary path / the Vulkan device (name substring such as "NVIDIA", or an index).
+const GPU_FF: string = process.env.RENDER_GPU_FFMPEG || path.join(process.cwd(), "bin", process.platform === "win32" ? "ffmpeg-gpu.exe" : "ffmpeg-gpu");
+const GPU_VK: string = process.env.RENDER_GPU_VK || "NVIDIA";
+let GPU_FILTER: boolean | null = null;
+let GPU_FILTER_PROBE: Promise<boolean> | null = null;
+let gpuFilterFaults = 0;
+const gpuUsedJobs = new Set<string>();   // job dirs that contain at least one GPU-rendered piece (see concatPieces)
+const gpuFilterOn = (): boolean => GPU_FILTER === true && GPU_ENC === true;   // needs NVENC too: pieces are NVENC streams
+const gpuHwArgs = (): string[] => ["-init_hw_device", `vulkan=vk:${GPU_VK}`, "-filter_hw_device", "vk"];
+// How many GPU piece encodes run at once: NVENC saturates at ~3 sessions on a single-engine card (measured).
+const GPU_PIECE_CONC = Math.max(1, Math.min(6, Number(process.env.RENDER_GPU_CONC) || 3));
+// Shots per GPU batch process. A process costs ~1s of Vulkan/NVENC start-up, so batches stay big (<= SEGMENT_SIZE) on
+// long timelines, but a short one is cut into ~3 pieces per encode lane (min 6 shots) so no single long serial graph
+// is left running alone while the other lanes idle. Pieces are stream-copy joined afterwards, exactly like before.
+const gpuBatchCap = (shots: number): number =>
+  gpuFilterOn() ? Math.max(6, Math.min(SEGMENT_SIZE, Math.ceil(shots / (GPU_PIECE_CONC * 3)))) : Number.POSITIVE_INFINITY;
+
+const probeGpuFilter = (): Promise<boolean> => new Promise((resolve) => {
+  try {
+    if (!fs.existsSync(GPU_FF)) return resolve(false);
+    // The production chain in miniature: upload once, loop on the GPU, animated fractional crop+scale, download, NVENC.
+    const p = spawn(GPU_FF, [
+      "-hide_banner", "-nostdin", ...gpuHwArgs(),
+      "-f", "lavfi", "-i", "color=c=gray:s=640x360:r=30:d=0.4",
+      "-vf", "format=yuv444p,hwupload,loop=loop=3:size=1,libplacebo=w=1920:h=1080:crop_x='4*t':crop_y=0:crop_w=600:crop_h=337.5:upscaler=lanczos:downscaler=lanczos:antiringing=0.5:sigmoid=false:dithering=none:format=yuv420p,hwdownload,format=yuv420p",
+      "-c:v", "h264_nvenc", "-preset", "p4", "-profile:v", "main", "-f", "null", "-",
+    ], { windowsHide: true });
+    p.on("error", () => resolve(false));
+    p.on("close", (code: number) => resolve(code === 0));
+    const killer = setTimeout(() => { try { p.kill("SIGKILL"); } catch {} }, 30000);
+    try { (killer as any).unref?.(); } catch {}
+  } catch { resolve(false); }
+});
+
+const ensureGpuFilterProbe = async (): Promise<boolean> => {
+  if (GPU_FILTER !== null) return GPU_FILTER;
+  if (process.env.RENDER_GPU_FILTER === "0" || !(await ensureGpuProbe())) { GPU_FILTER = false; return false; }
+  if (!GPU_FILTER_PROBE) GPU_FILTER_PROBE = probeGpuFilter();
+  GPU_FILTER = await GPU_FILTER_PROBE;
+  console.log(`[render] GPU motion render (libplacebo/Vulkan, device "${GPU_VK}"): ${GPU_FILTER ? "ON" : "off — using the CPU motion path"}`);
+  return GPU_FILTER;
 };
 
 // Hard failures only: a missing/faulty NVENC stack disables the GPU path for
@@ -223,6 +279,33 @@ const runVideoFfmpeg = async (
   }
 };
 
+// Run one PIECE encode. When `canGpu` (the piece holds still-image motion) and the GPU motion render is on, the piece
+// is rendered by the libplacebo ffmpeg first (`build(true)`); ANY failure there is logged and the SAME piece is redone
+// on the original CPU path (`build(false)` through runVideoFfmpeg, with its own NVENC->libx264 retry), so a GPU fault
+// can never fail or even stall a job. Repeated or hard GPU faults switch the GPU motion render off for the process.
+const runPieceFfmpeg = async (
+  build: (gpu: boolean) => string[],
+  canGpu: boolean,
+  opts: { jobDir: string; label: string; timeoutMs?: number },
+): Promise<void> => {
+  if (canGpu && gpuFilterOn()) {
+    try {
+      await runFfmpeg(build(true), { ...opts, bin: GPU_FF });
+      gpuUsedJobs.add(opts.jobDir);
+      return;
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      gpuFilterFaults++;
+      appendLog(opts.jobDir, "ffmpeg.log", `[gpu-filter] ${opts.label}: GPU motion render failed (${gpuFilterFaults}), redoing on the CPU path — ${msg.slice(-300)}`);
+      if (gpuFilterFaults >= 3 || /Vulkan|libplacebo|No such device|Device creation|DEVICE_LOST|Cannot init|out of memory|3221225794|0xc0000142/i.test(msg)) {
+        if (GPU_FILTER) appendLog(opts.jobDir, "ffmpeg.log", `[gpu-filter] GPU motion render disabled for this process, CPU path from here on`);
+        GPU_FILTER = false;
+      }
+    }
+  }
+  await runVideoFfmpeg(() => build(false), opts);
+};
+
 // 1080p canvas filter applied INLINE at encode time from the original upload
 // (Phase 2: the norm_*.png intermediate stage is gone — identical pixels,
 // zero intermediate I/O). Ends with format (callers may append fps etc).
@@ -247,7 +330,7 @@ const VIDEO_PRE_CONCURRENCY = 4;
 const SLIDE_FONT_PATH = "C:/Windows/Fonts/arialbd.ttf";
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: "/api/ws" });
 
@@ -332,13 +415,14 @@ const FFMPEG_HARD_CAP_MS = Math.max(5, Number(process.env.FFMPEG_HARD_CAP_MIN) |
 // (old bug: xfade with offset=0 + exact-duration inputs waited for frames
 // forever) stops advancing the status line, so it is still caught after
 // `timeoutMs`; FFMPEG_HARD_CAP_MS bounds everything else.
-const runFfmpeg = (args: string[], opts: { jobDir: string; label: string; timeoutMs?: number }): Promise<void> => {
+const runFfmpeg = (args: string[], opts: { jobDir: string; label: string; timeoutMs?: number; bin?: string }): Promise<void> => {
   const stallMs = opts.timeoutMs ?? 180000;
+  const bin = opts.bin ?? (ffmpegPath as string);
   return new Promise((resolve, reject) => {
     const started = Date.now();
     let proc: any;
     try {
-      proc = spawn(ffmpegPath as string, args, { windowsHide: true });
+      proc = spawn(bin, args, { windowsHide: true });
     } catch (e: any) {
       return reject(new Error(`${opts.label} failed to spawn: ${e.message}`));
     }
@@ -392,10 +476,10 @@ const runFfmpeg = (args: string[], opts: { jobDir: string; label: string; timeou
       if (code === 0) {
         // Per-ffmpeg timing on the perf log: lets speedup phases see exactly
         // which pieces (slide/hold/run) dominate, instead of guessing.
-        appendLog(opts.jobDir, "perf.log", `[ffmpeg ${ms}ms] ${opts.label}\n  CMD: ${(ffmpegPath as string)} ${args.join(" ")}`);
+        appendLog(opts.jobDir, "perf.log", `[ffmpeg ${ms}ms] ${opts.label}\n  CMD: ${bin} ${args.join(" ")}`);
         resolve();
       } else {
-        appendLog(opts.jobDir, "ffmpeg.log", `[FAIL code=${code} ${ms}ms] ${opts.label}\nCMD: ${(ffmpegPath as string)} ${args.join(" ")}\nSTDERR TAIL:\n${stderr.slice(-4000)}`);
+        appendLog(opts.jobDir, "ffmpeg.log", `[FAIL code=${code} ${ms}ms] ${opts.label}\nCMD: ${bin} ${args.join(" ")}\nSTDERR TAIL:\n${stderr.slice(-4000)}`);
         reject(new Error(`${opts.label} failed (code ${code}): ${stderr.slice(-500)}`));
       }
     });
@@ -1048,7 +1132,8 @@ app.post("/api/generate", async (req, res) => {
   });
   const perfT0 = Date.now();
   await ensureGpuProbe();
-  perfMark(jobDir, perfT0, `start mode=${mode} slides=${Array.isArray(durations) ? durations.length : "?"} cpus=${os.cpus().length} gpu=${gpuEncodeOn() ? "nvenc" : "cpu"} settings={runConc:${RUN_CONCURRENCY},batchConc:${HOLD_BATCH_CONCURRENCY},probeConc:${PROBE_CONCURRENCY},muxConc:${MUX_CONCURRENCY},threads:hold=${HOLD_THREADS}/run${RUN_THREADS},hold:${HOLD_PRESET}/crf${HOLD_CRF}${HOLD_TUNE.length ? "+" + HOLD_TUNE.join(" ") : ""},run:${RUN_PRESET}/crf${RUN_CRF}}`);
+  await ensureGpuFilterProbe();
+  perfMark(jobDir, perfT0, `start mode=${mode} slides=${Array.isArray(durations) ? durations.length : "?"} cpus=${os.cpus().length} gpu=${gpuEncodeOn() ? "nvenc" : "cpu"} motionRender=${gpuFilterOn() ? "gpu(libplacebo/vulkan)" : "cpu"} settings={runConc:${RUN_CONCURRENCY},batchConc:${HOLD_BATCH_CONCURRENCY},probeConc:${PROBE_CONCURRENCY},muxConc:${MUX_CONCURRENCY},threads:hold=${HOLD_THREADS}/run${RUN_THREADS},hold:${HOLD_PRESET}/crf${HOLD_CRF}${HOLD_TUNE.length ? "+" + HOLD_TUNE.join(" ") : ""},run:${RUN_PRESET}/crf${RUN_CRF}}`);
 
   // Render one static hold (single image -> mp4). Fast and never hangs.
   // Input is the RAW upload; canvas scaling happens inline (Phase 2).
@@ -1078,13 +1163,17 @@ app.post("/api/generate", async (req, res) => {
       ...vEncArgs("hold"),
       "-t", d.toString(), outPath,
     ];
-    const motionArgs = () => [
+    // `gpu` renders a still's camera move with libplacebo on the NVIDIA card (see runPieceFfmpeg); the CPU variant is
+    // the unchanged production graph and is also the fallback for any GPU fault.
+    const motionArgs = (gpu: boolean = false) => [
+      ...(gpu ? gpuHwArgs() : []),
       ...head,
       "-filter_complex",
       buildMotionBranch(motion!.shot, {
         mode: "fc", inputIdx: 0, outLabel: "vout",
         loopFrames: frames, tOff: motion!.tOff ?? 0,
         inputKind: isClip ? "video" : "still",
+        gpu,
       }),
       "-map", "[vout]",
       // stillimage tune only fits static frames — moving content drops it.
@@ -1092,7 +1181,8 @@ app.post("/api/generate", async (req, res) => {
       "-t", d.toString(), outPath,
     ];
     try {
-      await runVideoFfmpeg(motion ? motionArgs : staticArgs, { jobDir, label, timeoutMs: 120000 });
+      if (motion) await runPieceFfmpeg(motionArgs, !isClip, { jobDir, label, timeoutMs: 120000 });
+      else await runVideoFfmpeg(staticArgs, { jobDir, label, timeoutMs: 120000 });
     } catch (e) {
       // Motion safety net: the animated zoom re-initialises the scaler every
       // frame and faults on some long shots in this ffmpeg build. One branch
@@ -1102,7 +1192,7 @@ app.post("/api/generate", async (req, res) => {
       try {
         // The fault is intermittent (per-frame scaler reinit), so one retry
         // usually keeps the camera move instead of dropping to a still.
-        await runVideoFfmpeg(motionArgs, { jobDir, label: `${label} (motion retry)`, timeoutMs: 120000 });
+        await runVideoFfmpeg(() => motionArgs(false), { jobDir, label: `${label} (motion retry)`, timeoutMs: 120000 });
         return d;
       } catch (e2) {
         appendLog(jobDir, "ffmpeg.log", `[motion fallback to static] ${label}: ${(e2 as Error).message}`);
@@ -1128,8 +1218,8 @@ app.post("/api/generate", async (req, res) => {
     const anyClip = items.some(it => it.clip);
     // Branch builder: withMotion=false reproduces today's static graph exactly
     // (used both for non-motion items and as the whole-batch retry).
-    const buildBatch = (withMotion: boolean) => {
-      const head: string[] = ["-y", "-nostdin"];
+    const buildBatch = (withMotion: boolean, gpu: boolean = false) => {
+      const head: string[] = ["-y", "-nostdin", ...(gpu ? gpuHwArgs() : [])];
       // -framerate is an image-demuxer flag: stills need it, clip .mp4s must
       // not take it.
       items.forEach((it) => it.clip
@@ -1145,6 +1235,7 @@ app.post("/api/generate", async (req, res) => {
             mode: "fc", inputIdx: i, outLabel: `v${i}`,
             loopFrames: frames, tOff: items[i].tOff ?? 0,
             inputKind: items[i].clip ? "video" : "still",
+            gpu,
           });
         } else if (items[i].clip) {
           // Baked slide/video clip: consume real frames from this piece's
@@ -1169,8 +1260,11 @@ app.post("/api/generate", async (req, res) => {
         outPath,
       ];
     };
+    // GPU motion render applies when at least one item is a still with a camera move (clips keep their CPU branch;
+    // static items inside a GPU piece run the unchanged CPU filters, bit-identical between the two ffmpeg builds).
+    const canGpu = anyMotion && items.some((it) => it.motion && !it.clip);
     try {
-      await runVideoFfmpeg(() => buildBatch(anyMotion), { jobDir, label, timeoutMs: 600000 });
+      await runPieceFfmpeg((gpu) => buildBatch(anyMotion, gpu), canGpu, { jobDir, label, timeoutMs: 600000 });
     } catch (e) {
       // Motion safety net (see renderHold): a faulty motion branch must never
       // fail the batch — rerun the identical timeline as clean stills.
@@ -1223,8 +1317,8 @@ app.post("/api/generate", async (req, res) => {
     // also the whole-run retry if a motion branch faults (see renderHold).
     // Clip inputs (baked slide animation) consume real frame windows and are
     // never rescaled; stills keep the single-decode + loop filter path.
-    const buildRun = (withMotion: boolean) => {
-      const a: string[] = ["-y", "-nostdin"];
+    const buildRun = (withMotion: boolean, gpu: boolean = false) => {
+      const a: string[] = ["-y", "-nostdin", ...(gpu ? gpuHwArgs() : [])];
       // Single-decode inputs (Phase 5): decode + scale ONCE per image, repeat the
       // frame with the loop FILTER — the old -loop 1 demuxer re-read and re-decoded
       // the file for every output frame (dominant run cost before the fix).
@@ -1247,6 +1341,7 @@ app.post("/api/generate", async (req, res) => {
             mode: "fc", inputIdx: i, outLabel: `v${i}`,
             loopFrames: frames, tOff: 0,
             inputKind: clip?.[i] ? "video" : "still",
+            gpu,
           });
         } else if (clip?.[i]) {
           f += `[${i}:v]trim=start_frame=0:end_frame=${frames},setpts=PTS-STARTPTS,settb=1/30,${CLIP_TAIL},settb=AVTB[v${i}];`;
@@ -1274,8 +1369,11 @@ app.post("/api/generate", async (req, res) => {
       );
       return a;
     };
+    // The camera moves of the run's stills render on the GPU; the xfade blends themselves stay on the CPU (they only
+    // touch the ~15 overlap frames of each transition, with the exact same blend math as before).
+    const canGpu = anyMotion && !!plan?.some((p, i) => p && !clip?.[i]);
     try {
-      await runVideoFfmpeg(() => buildRun(anyMotion), { jobDir, label, timeoutMs: 300000 });
+      await runPieceFfmpeg((gpu) => buildRun(anyMotion, gpu), canGpu, { jobDir, label, timeoutMs: 300000 });
     } catch (e) {
       // Motion safety net (see renderHold): rerun the identical run as static
       // xfades rather than losing the job to a faulty motion branch.
@@ -1295,7 +1393,17 @@ app.post("/api/generate", async (req, res) => {
   // Concat helper: try stream-copy first (fast), fall back to re-encode (robust).
   const concatPieces = async (piecePaths: string[], outPath: string, label: string) => {
     const listPath = outPath + ".txt";
-    const content = piecePaths.map(p => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'\n`).join("");
+    // The GPU ffmpeg build writes each piece's MP4 edit-list length rounded to the nearest millisecond, the bundled
+    // build rounds it up. For the 1/3 of piece lengths with a .33 ms fraction the concat demuxer would then start the
+    // NEXT piece 5 ticks (0.33 ms) early — harmless to the eye, but it drifts the frame grid. So for jobs that contain
+    // GPU pieces every file gets its exact frame-grid duration explicitly (probed, rounded to whole frames), which
+    // keeps every frame timestamp exactly N/30 s like the CPU path.
+    let durLines: string[] = piecePaths.map(() => "");
+    if (gpuUsedJobs.has(jobDir) && piecePaths.length > 1) {
+      const probed = await mapPool(piecePaths, PROBE_CONCURRENCY, (p) => getMediaDuration(p));
+      if (probed.every((d) => d > 0.05)) durLines = probed.map((d) => `duration ${(Math.round(d * RENDER_FPS) / RENDER_FPS).toFixed(9)}\n`);
+    }
+    const content = piecePaths.map((p, i) => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'\n${durLines[i]}`).join("");
     fs.writeFileSync(listPath, content);
     try {
       await runFfmpeg(["-y", "-nostdin", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", outPath],
@@ -2009,6 +2117,7 @@ app.post("/api/generate", async (req, res) => {
       // ride along as partial durations. Singletons use plain renderHold.
       type BatchJob = { chunkIdx: number; items: { path: string; dur: number; motion?: ShotMotion | null; tOff?: number; clip?: boolean }[]; outPath: string };
       const batchJobs: BatchJob[] = [];
+      const batchCap = gpuBatchCap(slideFiles.length);
       chunks.forEach((chunk: any, c: number) => {
         let cur: { path: string; dur: number; motion?: ShotMotion | null; tOff?: number; clip?: boolean }[] = [];
         let curSeg = -1;
@@ -2019,7 +2128,7 @@ app.post("/api/generate", async (req, res) => {
         };
         chunk.blocks.forEach((block: any) => {
           const seg = Math.floor(block.imgIndex / SEGMENT_SIZE);
-          if (cur.length > 0 && seg !== curSeg) flush();
+          if (cur.length > 0 && (seg !== curSeg || cur.length >= batchCap)) flush();
           curSeg = seg;
           cur.push({ path: slideFiles[block.imgIndex], dur: block.dur, motion: motionPlan[block.imgIndex] ?? null, tOff: block.tOff || 0, clip: unitIsClip[block.imgIndex] });
         });
@@ -2028,7 +2137,7 @@ app.post("/api/generate", async (req, res) => {
       });
       {
         let bDone = 0;
-        await mapPool(batchJobs, HOLD_BATCH_CONCURRENCY, async (bj) => {
+        await mapPool(batchJobs, gpuFilterOn() ? GPU_PIECE_CONC : HOLD_BATCH_CONCURRENCY, async (bj) => {
           checkCancelled(jobId);
           if (bj.items.length === 1) {
             await renderHold(bj.items[0].path, bj.items[0].dur, bj.outPath, `ahold_${bj.chunkIdx}`,
@@ -2096,6 +2205,7 @@ app.post("/api/generate", async (req, res) => {
         | { kind: "xrun"; outPath: string; estDur: number; segIdx: number; order: number; run: Run };
       const pieces: Piece[] = [];
       let runCounter = 0;
+      const pieceCap = gpuBatchCap(slideFiles.length);
       for (let s = 0; s < nSeg; s++) {
         const start = s * SEGMENT_SIZE;
         const end = Math.min((s + 1) * SEGMENT_SIZE, slideFiles.length);
@@ -2104,12 +2214,17 @@ app.post("/api/generate", async (req, res) => {
         let streak: { path: string; dur: number; motion?: ShotMotion | null; tOff?: number; clip?: boolean }[] = [];
         const flushStreak = () => {
           if (streak.length === 0) return;
-          pieces.push({
-            kind: "batch",
-            outPath: path.join(jobDir, `batch_${runCounter++}.mp4`),
-            estDur: Number(streak.reduce((a, b) => a + b.dur, 0).toFixed(3)),
-            segIdx: s, order: pieces.length, items: streak,
-          });
+          // (GPU render only: long streaks become several pieces so the encode lanes share the work; unbounded
+          // = a single piece, exactly as before.)
+          for (let o = 0; o < streak.length; o += pieceCap) {
+            const part = streak.slice(o, o + pieceCap);
+            pieces.push({
+              kind: "batch",
+              outPath: path.join(jobDir, `batch_${runCounter++}.mp4`),
+              estDur: Number(part.reduce((a, b) => a + b.dur, 0).toFixed(3)),
+              segIdx: s, order: pieces.length, items: part,
+            });
+          }
           streak = [];
         };
         for (let i = start; i < end; i++) {
@@ -2168,9 +2283,13 @@ app.post("/api/generate", async (req, res) => {
           items: [it],
         }));
       };
+      // With the GPU motion render the split is pointless (and costly): the shots no longer fight for CPU cores, each
+      // extra ffmpeg process pays ~1s of Vulkan start-up, and the one shared NVENC engine is the limit. Keep the
+      // batches whole so a process renders ~20 shots per start-up.
+      const gpuPieces = gpuFilterOn();
       const expanded: Piece[] = [];
       for (const p of pieces) {
-        if (p.kind === "batch") expanded.push(...splitMotionBatch(p));
+        if (p.kind === "batch" && !gpuPieces) expanded.push(...splitMotionBatch(p));
         else expanded.push(p);
       }
       const renderPieces = expanded;
@@ -2193,7 +2312,7 @@ app.post("/api/generate", async (req, res) => {
         const kids = renderPieces.filter(c => c.kind === "batch" && c.order === p.order).map(c => c.outPath);
         if (kids.length > 1) parentChildren.set(p.outPath, kids);
       }
-      await mapPool(renderPieces.filter(p => p.kind === "batch"), HOLD_BATCH_CONCURRENCY, async (piece) => {
+      const renderBatchPiece = async (piece: Piece) => {
         checkCancelled(jobId);
         const b = piece as Extract<Piece, { kind: "batch" }>;
         const label = `holdbatch_${b.order}x${b.items.length}`;
@@ -2213,53 +2332,65 @@ app.post("/api/generate", async (req, res) => {
           await concatPieces(holdPaths, b.outPath, `${label}_fbConcat`);
         }
         reportUnit(piece);
-      });
-      // Reassemble split batches (stream-copy, frame-exact).
-      if (parentChildren.size > 0) {
-        await mapPool([...parentChildren.entries()], 4, async ([parentPath, kids]) => {
-          await concatPieces(kids, parentPath, `reassemble_${path.basename(parentPath)}`);
-        });
-      }
-      // Heavy xfade runs, narrow parallelism.
-      const xrunPieces = renderPieces.filter(p => p.kind === "xrun") as Extract<Piece, { kind: "xrun" }>[];
-      for (let i = 0; i < xrunPieces.length; i += RUN_CONCURRENCY) {
+      };
+      const renderXrunPiece = async (piece: Extract<Piece, { kind: "xrun" }>) => {
         checkCancelled(jobId);
-        const batch = xrunPieces.slice(i, i + RUN_CONCURRENCY);
-        await Promise.all(batch.map(async (piece) => {
-          const run = piece.run;
-          const label = `xfade_r${run.runIdx}_${run.trans.join("+")}`;
+        const run = piece.run;
+        const label = `xfade_r${run.runIdx}_${run.trans.join("+")}`;
+        try {
+          await renderXfadeRun(run.imgPaths, run.durs, run.trans, run.transDurs, run.outPath, label, run.plan, run.clip);
+        } catch (e1: any) {
+          appendLog(jobDir, "ffmpeg.log", `[retry fade] ${label}: ${(e1 as Error).message}`);
           try {
-            await renderXfadeRun(run.imgPaths, run.durs, run.trans, run.transDurs, run.outPath, label, run.plan, run.clip);
-          } catch (e1: any) {
-            appendLog(jobDir, "ffmpeg.log", `[retry fade] ${label}: ${(e1 as Error).message}`);
-            try {
-              // Retry 1: force fade (most compatible transition)
-              const fadeDurs = run.transDurs.map(() => 0.5);
-              // re-clamp fades to fit (whole frames, same 0.2s..0.5s band)
-              const maxAllowed = Math.min(...run.durs) * 0.8;
-              const fdFrames = Math.max(Math.min(toFrames(0.5), Math.floor(maxAllowed * RENDER_FPS)), toFrames(0.2));
-              const fd = fadeDurs.map(() => toSeconds(fdFrames));
-              await renderXfadeRun(run.imgPaths, run.durs, run.trans.map(() => "fade"), fd, run.outPath, label + "_retryFade", run.plan, run.clip);
-              run.estDur = Number(run.durs.reduce((a, b) => a + b, 0).toFixed(3));
-              piece.estDur = run.estDur;
-            } catch (e2: any) {
-              // Retry 2: fall back to hard cuts for this run (holds concatenated)
-              appendLog(jobDir, "ffmpeg.log", `[fallback cuts] ${label}: ${(e2 as Error).message}`);
-              const holdPaths: string[] = [];
-              for (let h = 0; h < run.imgPaths.length; h++) {
-                const hp = path.join(jobDir, `run_${run.runIdx}_fb_${h}.mp4`);
-                await renderHold(run.imgPaths[h], run.durs[h], hp, `${label}_fb${h}`,
-                  run.plan?.[h] ? { shot: run.plan[h]!, tOff: 0 } : null,
-                  run.clip?.[h] ?? false);
-                holdPaths.push(hp);
-              }
-              await concatPieces(holdPaths, run.outPath, `${label}_fbConcat`);
-              run.estDur = Number(run.durs.reduce((a, b) => a + b, 0).toFixed(3));
-              piece.estDur = run.estDur;
+            // Retry 1: force fade (most compatible transition)
+            const fadeDurs = run.transDurs.map(() => 0.5);
+            // re-clamp fades to fit (whole frames, same 0.2s..0.5s band)
+            const maxAllowed = Math.min(...run.durs) * 0.8;
+            const fdFrames = Math.max(Math.min(toFrames(0.5), Math.floor(maxAllowed * RENDER_FPS)), toFrames(0.2));
+            const fd = fadeDurs.map(() => toSeconds(fdFrames));
+            await renderXfadeRun(run.imgPaths, run.durs, run.trans.map(() => "fade"), fd, run.outPath, label + "_retryFade", run.plan, run.clip);
+            run.estDur = Number(run.durs.reduce((a, b) => a + b, 0).toFixed(3));
+            piece.estDur = run.estDur;
+          } catch (e2: any) {
+            // Retry 2: fall back to hard cuts for this run (holds concatenated)
+            appendLog(jobDir, "ffmpeg.log", `[fallback cuts] ${label}: ${(e2 as Error).message}`);
+            const holdPaths: string[] = [];
+            for (let h = 0; h < run.imgPaths.length; h++) {
+              const hp = path.join(jobDir, `run_${run.runIdx}_fb_${h}.mp4`);
+              await renderHold(run.imgPaths[h], run.durs[h], hp, `${label}_fb${h}`,
+                run.plan?.[h] ? { shot: run.plan[h]!, tOff: 0 } : null,
+                run.clip?.[h] ?? false);
+              holdPaths.push(hp);
             }
+            await concatPieces(holdPaths, run.outPath, `${label}_fbConcat`);
+            run.estDur = Number(run.durs.reduce((a, b) => a + b, 0).toFixed(3));
+            piece.estDur = run.estDur;
           }
-          reportUnit(piece);
-        }));
+        }
+        reportUnit(piece);
+      };
+      const xrunPieces = renderPieces.filter(p => p.kind === "xrun") as Extract<Piece, { kind: "xrun" }>[];
+      const batchPieces = renderPieces.filter(p => p.kind === "batch");
+      if (gpuPieces) {
+        // GPU motion render: ONE pool for every piece (xfade runs first — the longest), GPU_PIECE_CONC encodes at a
+        // time so the single NVENC engine never starves and never queues. Batches are whole (no split children).
+        await mapPool([...xrunPieces, ...batchPieces] as Piece[], GPU_PIECE_CONC, async (piece) => {
+          if (piece.kind === "xrun") await renderXrunPiece(piece);
+          else await renderBatchPiece(piece);
+        });
+      } else {
+        await mapPool(batchPieces, HOLD_BATCH_CONCURRENCY, renderBatchPiece);
+        // Reassemble split batches (stream-copy, frame-exact).
+        if (parentChildren.size > 0) {
+          await mapPool([...parentChildren.entries()], 4, async ([parentPath, kids]) => {
+            await concatPieces(kids, parentPath, `reassemble_${path.basename(parentPath)}`);
+          });
+        }
+        // Heavy xfade runs, narrow parallelism.
+        for (let i = 0; i < xrunPieces.length; i += RUN_CONCURRENCY) {
+          checkCancelled(jobId);
+          await Promise.all(xrunPieces.slice(i, i + RUN_CONCURRENCY).map(renderXrunPiece));
+        }
       }
       perfMark(jobDir, perfT0, `modeB pieces rendered (${pieces.length}: ${pieces.filter(p => p.kind === "batch").length} batches + ${xrunPieces.length} xruns)`);
 
@@ -2440,11 +2571,11 @@ if (process.env.NODE_ENV !== "production") {
     appType: "spa",
   }).then(vite => {
     app.use(vite.middlewares);
-    server.listen(PORT, "0.0.0.0", () => console.log(`Server running on port ${PORT}`));
+    server.listen(PORT, "0.0.0.0", () => { console.log(`Server running on port ${PORT}`); void ensureGpuFilterProbe().catch(() => {}); });
   });
 } else {
   const distPath = path.join(process.cwd(), "dist");
   app.use(express.static(distPath));
   app.get("*", (req, res) => res.sendFile(path.join(distPath, "index.html")));
-  server.listen(PORT, "0.0.0.0", () => console.log(`Production server running on port ${PORT}`));
+  server.listen(PORT, "0.0.0.0", () => { console.log(`Production server running on port ${PORT}`); void ensureGpuFilterProbe().catch(() => {}); });
 }

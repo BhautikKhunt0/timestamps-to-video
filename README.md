@@ -19,6 +19,26 @@ View your app in AI Studio: https://ai.studio/apps/656ba9cd-aa80-4a5c-bcdd-837ee
 3. Run the app:
    `npm run dev`
 
+## GPU camera-move render (Vulkan / libplacebo)
+
+Ken Burns moves (push, pull, pan, drift) are the dominant render cost on the CPU: ffmpeg's `crop`/`zoompan` snap to
+whole pixels, so every move is rendered from a 4-8x supersampled canvas. With a libplacebo-enabled ffmpeg the **same
+camera curve** (one shared easing expression in `src/utils/motion.ts`) is sampled straight from the original image on
+the NVIDIA card at fractional pixel positions, and NVENC (already used for the final encode) becomes the only limit.
+
+- **Set up (once):** download an FFmpeg *gpl* Windows build that includes `libplacebo` and Vulkan (for example
+  `ffmpeg-n9.1-latest-win64-gpl-9.1.zip` from the FFmpeg-Builds releases, verify its SHA-256 against the published
+  `checksums.sha256`) and put its `ffmpeg.exe` at `bin/ffmpeg-gpu.exe` (git-ignored, ~160 MB). Needs an NVIDIA GPU.
+  On start the server prints `GPU motion render ... ON` when it works.
+- **Fallback:** no binary, no Vulkan NVIDIA device, or any GPU fault => that piece (or the whole process after a hard
+  fault) is redone on the original CPU path with the bundled ffmpeg. `RENDER_GPU_FILTER=0` forces CPU,
+  `RENDER_GPU_FFMPEG=<path>` / `RENDER_GPU_VK=<name or index>` override the binary / Vulkan device (default `NVIDIA`).
+- **What stays the same:** NVENC p4 / hq / cq settings, H.264 *Main* profile (pinned so every piece shares one coding
+  tool set), the frame grid and cut timing, transitions (CPU `xfade`, identical math), audio.
+- **Measured quality vs the CPU render** (14 real shots, lossless, against an independent float Lanczos reference, plus
+  hard edges at sub-pixel phase): closer to the ideal (PSNR 48.3 vs 40.2 dB), sharper edges (1.45 vs 1.48 px 10-90%),
+  fewer halos (5.0% vs 7.2%), smoother motion (0.15 vs 0.23 px jitter). Details live in the comment above `GPU_SCALER`.
+
 ## Intro title card (step 04)
 
 An optional animated title card ("Warp Snap" on a 2D-space scene) that is rendered into the front of your film,
