@@ -1,0 +1,1024 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warp Snap — palettes &amp; sound</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bowlby+One&family=Lilita+One&family=Syne:wght@800&family=Unbounded:wght@900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#08080a; --panel:#111114; --panel2:#17171b; --line:#26262c; --ink:#ececf0; --mute:#8b8b96;
+    --ember:#ff5a1f; --ok:#35d07f; --warn:#ffb020;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+  header{padding:22px 28px 10px;display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+  header h1{margin:0;font-size:20px;letter-spacing:.2px}
+  header p{margin:0;color:var(--mute)}
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;padding:8px 28px 28px;max-width:1500px;margin:0 auto}
+  @media (max-width:1050px){.wrap{grid-template-columns:1fr}}
+  .stagebox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .stage{position:relative;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;border:1px solid #000}
+  .stage canvas{width:100%;height:100%;display:block;transition:filter .2s}
+  body.night .stage canvas, body.night .thumb canvas{filter:brightness(.3)}
+  .stagebar{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .stagebar .name{font-weight:600}
+  .stagebar .sp{flex:1}
+  button,.btn{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 13px;font:inherit;cursor:pointer}
+  button:hover{border-color:#3a3a44}
+  button.primary{background:var(--ember);border-color:var(--ember);color:#160600;font-weight:700}
+  button.primary:hover{filter:brightness(1.08)}
+  .scrub{height:4px;background:#222228;border-radius:4px;margin-top:12px;overflow:hidden}
+  .scrub i{display:block;height:100%;width:0;background:var(--ember)}
+  .side{display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .card h3{margin:0 0 10px;font-size:12px;letter-spacing:.9px;text-transform:uppercase;color:var(--mute);font-weight:600}
+  label{display:block;font-size:12px;color:var(--mute);margin:10px 0 4px}
+  textarea,input[type=text],select{width:100%;background:#0c0c0f;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+  textarea{min-height:64px;resize:vertical;font-weight:700;letter-spacing:.3px}
+  .row{display:flex;gap:10px;align-items:center}
+  .row>*{flex:1}
+  input[type=range]{width:100%;accent-color:var(--ember)}
+  input[type=color]{width:100%;height:34px;background:#0c0c0f;border:1px solid var(--line);border-radius:8px;padding:2px}
+  .chk{display:flex;gap:8px;align-items:center;margin:10px 0 0;color:var(--ink);font-size:13px}
+  .chk input{accent-color:var(--ember)}
+  .meter{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .pill{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:#0c0c0f}
+  .pill.ok{color:var(--ok);border-color:#1f5a3c}.pill.warn{color:var(--warn);border-color:#6b4a10}
+  .hint{font-size:12px;color:var(--mute);margin-top:6px}
+  .grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+  .vcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;transition:border-color .15s,transform .15s}
+  .vcard:hover{border-color:#44444e;transform:translateY(-1px)}
+  .vcard.sel{border-color:var(--ember);box-shadow:0 0 0 1px var(--ember) inset}
+  .thumb{aspect-ratio:16/9;background:#000;border-radius:7px;overflow:hidden}
+  .thumb canvas{width:100%;height:100%;display:block}
+  .vmeta{display:flex;justify-content:space-between;align-items:baseline;margin-top:9px;gap:8px}
+  .vmeta b{font-size:14px}
+  .tag{font-size:11px;color:#160600;background:var(--ember);border-radius:5px;padding:1px 7px;font-weight:700}
+  .vdesc{color:var(--mute);font-size:12.5px;margin:3px 0 0}
+  .vsfx{color:#a9a9b6;font-size:12px;margin:5px 0 0}
+  .vsfx::before{content:"♪ ";color:var(--ember)}
+  .sw{display:flex;gap:5px;margin-top:8px}.sw i{width:24px;height:12px;border-radius:4px;border:1px solid rgba(255,255,255,.22)}
+  .clar{font-size:12px;color:var(--ok);margin:5px 0 0}
+  .c4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.c4 label{margin-top:8px}
+  .swrow{display:flex;gap:6px;flex-wrap:wrap}.swrow input[type=color]{width:46px;height:34px}
+  .mini button{padding:0 9px;margin-left:4px;font-size:14px;line-height:22px}
+  .mixer{display:flex;flex-direction:column;gap:2px}.mx{display:grid;grid-template-columns:128px 1fr 46px;gap:10px;align-items:center;margin-top:6px;font-size:12.5px;color:var(--mute)}
+  .mx b{color:var(--ink);text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+  .vcard{position:relative}.xbtn{position:absolute;top:14px;right:14px;width:28px;height:28px;border-radius:50%;padding:0;line-height:1;background:rgba(0,0,0,.7);border:1px solid #666;font-size:16px}
+  details{grid-column:1/-1}
+  details summary{cursor:pointer;color:var(--mute);padding:6px 0}
+  .ref{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:8px}
+  .ref div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12.5px;color:#c9c9d2}
+  .ref b{display:block;color:var(--ink);margin-bottom:2px}
+  .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1d1d22;border:1px solid var(--line);padding:9px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Warp Snap <span style="color:var(--ember)">·</span> palettes &amp; sound</h1>
+  <p>Each card is a palette · hover to preview · click to play with sound · build your own palette and pick a sound design on the right</p>
+</header>
+
+<div class="wrap">
+  <section>
+    <div class="stagebox">
+      <div class="stage"><canvas id="stage" width="1280" height="720"></canvas></div>
+      <div class="scrub"><i id="scrubfill"></i></div>
+      <div class="stagebar">
+        <span class="name" id="vname">—</span>
+        <span class="sp"></span>
+        <button class="primary" id="play">▶ Play with sound</button>
+        <button id="mute">Preview muted</button>
+        <button id="sfxsave" title="Save this version's sound effects as a WAV (without the voice)">Save SFX .wav</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h3>Your title</h3>
+      <textarea id="title" spellcheck="false">12 Chilling Physics Theories About Why You Were Born Exactly Now</textarea>
+      <div class="hint">One line = one reveal. Leave it as a sentence and it is stacked for you; small words, key words and a leading number each get their own colour. Press Enter to break lines yourself.</div>
+      <label>Animation</label>
+      <select id="anim">
+        <option value="snap">Warp Snap — lines snap on (your favourite)</option>
+        <option value="jump">Letter Jump — letters flash and hop one by one</option>
+        <option value="arrive">Hyperspace Arrive — lines fly in from the vanishing point</option>
+      </select>
+      <label>Lettering</label>
+      <select id="letter">
+        <option value="sticker">Sticker — thick dark outline (clearest)</option>
+        <option value="clean">Clean — no outline, soft shadow only</option>
+        <option value="block">Block — 2D extruded letters</option>
+        <option value="chrome">Chrome — glossy gradient</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="fx"> Snap accents (speed bars + ring) — off</label>
+      <div hidden><input type="color" id="accent" value="#5ee7ff"><input type="color" id="white" value="#ffffff"><input type="color" id="accent2" value="#ffd166"><select id="preset"></select></div>
+      <label>Font</label>
+      <select id="font">
+        <option value="'Unbounded'">Unbounded Black — wide (reference look)</option>
+        <option value="'Bowlby One'">Bowlby One — chunky, very clear</option>
+        <option value="'Lilita One'">Lilita One — friendly 2D-explainer</option>
+        <option value="'Archivo Black'">Archivo Black — solid</option>
+        <option value="'Syne'">Syne ExtraBold — wide, sharper</option>
+        <option value="'Anton'">Anton — tall &amp; condensed</option>
+        <option value="'Arial Black'">Arial Black — system</option>
+      </select>
+      <div class="hint" id="fontstate"></div>
+      <label class="chk"><input type="checkbox" id="astro" checked> Astronaut mascot (waves on every reveal)</label>
+      <label>Text size <span id="sizeval" style="float:right"></span></label>
+      <input type="range" id="size" min="70" max="125" value="100">
+      <label>Time between lines <span id="stagval" style="float:right"></span></label>
+      <input type="range" id="stagger" min="25" max="120" value="42">
+    </div>
+
+    <div class="card">
+      <h3>Palette</h3>
+      <div class="hint" style="margin-top:0">Pick any card below to preview it. Edit colours here, live, on the “Editing live” card at the end of the list.</div>
+      <div class="row" style="margin-top:8px"><button id="pal-copy" type="button">✎ Edit a copy of the selected palette</button></div>
+      <label>Name</label><input type="text" id="pal-name" value="My palette">
+      <label>How the colours are used</label>
+      <select id="pal-mode">
+        <option value="role">By role: number / key words / small words</option>
+        <option value="cycle-key">Cycle palette colours through the key lines</option>
+        <option value="cycle-all">Cycle palette colours through every line</option>
+        <option value="gradient">Gradient flowing down the whole title</option>
+      </select>
+      <div class="c4"><div><label>Number</label><input type="color" id="pal-num" value="#ffd166"></div><div><label>Key words</label><input type="color" id="pal-key" value="#5ee7ff"></div><div><label>Small words</label><input type="color" id="pal-small" value="#ffffff"></div><div><label>Outline</label><input type="color" id="pal-out" value="#050824"></div></div>
+      <label>Palette colours (for cycle / gradient) <span class="mini" style="float:right"><button id="pal-add" type="button">+</button><button id="pal-rem" type="button">−</button></span></label>
+      <div id="pal-colors" class="swrow"></div>
+      <div class="row" style="margin-top:12px"><button id="pal-save" class="primary" type="button">Save to my palettes</button></div>
+      <div class="hint">Saved palettes stay in this browser and appear as cards (with a × to delete).</div>
+    </div>
+    <div class="card">
+      <h3>Sound</h3>
+      <label style="margin-top:0">Sound design</label>
+      <select id="soundset"></select>
+      <div class="hint" id="sounddesc"></div>
+      <div class="row" style="margin-top:8px"><button id="aud-open" type="button">▶ Opening</button><button id="aud-snap" type="button">▶ Line snap</button><button id="aud-exit" type="button">▶ Exit</button></div>
+      <label>Volume mixer <span class="hint" style="float:right;margin:0">changes apply instantly, even while playing</span></label>
+      <div class="mixer">
+        <div class="mx"><span>Master SFX</span><input type="range" id="sfxvol" min="0" max="150" value="80"><b id="sfxval">80%</b></div>
+        <div class="mx"><span>Hits &amp; impacts</span><input type="range" id="mix-hits" min="0" max="150" value="100"><b>100%</b></div>
+        <div class="mx"><span>Whooshes &amp; risers</span><input type="range" id="mix-air" min="0" max="150" value="100"><b>100%</b></div>
+        <div class="mx"><span>Atmosphere</span><input type="range" id="mix-bed" min="0" max="150" value="100"><b>100%</b></div>
+        <div class="mx"><span>Exit boom</span><input type="range" id="mix-exit" min="0" max="150" value="100"><b>100%</b></div>
+        <div class="mx"><span>Voice-over</span><input type="range" id="mix-voice" min="0" max="150" value="100"><b>100%</b></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button id="mix-reset" type="button">Reset mix</button></div>
+    </div>
+    <div class="card">
+      <h3>Title voice-over</h3>
+      <label style="margin-top:0">Separate from your video's audio</label>
+      <input type="file" id="voice" accept="audio/*" class="btn" style="width:100%">
+      <div class="row" style="margin-top:8px"><button id="sync" disabled>Auto-sync lines to voice</button><button id="clearvoice" disabled>Remove voice</button></div>
+      <div class="hint" id="voicestate">No voice loaded — lines reveal on a fixed beat.</div>
+    </div>
+    <div class="card">
+      <h3>Readability at night</h3>
+      <label class="chk" style="margin-top:0"><input type="checkbox" id="night"> Night view — simulate a phone at 30% brightness</label>
+      <input type="checkbox" id="rim" hidden>
+      <div class="meter" id="meter"></div>
+      <div class="hint">Letter colour against its dark outline and against the space behind it (4.5:1 is the readable minimum; 7:1+ is comfortable in the dark). Pick a card to see its numbers.</div>
+    </div>
+  </aside>
+
+  <div class="grid" id="grid"></div>
+
+  <details>
+    <summary>What I measured in your reference clip (frame by frame)</summary>
+    <div class="ref">
+      <div><b>0.00 s · idle</b>All five lines already on screen at ~50% brightness (white lines grey, red lines dark red).</div>
+      <div><b>0.25 / 0.65 / 1.32 / 1.90 / 2.05 s</b>Each line <i>snaps</i> to full brightness in 1–2 frames (no fade) — locked to the narrator's words.</div>
+      <div><b>Sound on each snap</b>A sharp high-frequency tick (above 10 kHz) lands on every line, about 16 dB under the voice.</div>
+      <div><b>3.00 s · exit</b>Whole title blooms to a soft white-pink glow and dissolves into the next card; a big impact transient hits (x91 jump).</div>
+      <div><b>Type</b>Ultra-wide heavy sans, all caps, stacked; white for connector words, red for key words; small words ≈ 82% of key-word size.</div>
+      <div><b>Problem to fix</b>The idle dark red is only ~2.6:1 on black — hard to read at night. Every version here keeps the idle state outlined and bright.</div>
+    </div>
+  </details>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================================
+   Intro Lab — every version is a pure function of time:  draw(ctx, t, S)
+   in a fixed 1920x1080 coordinate space. That keeps it deterministic, so the
+   exact same code can later be rendered frame-by-frame into an MP4 clip.
+   Sound effects are synthesized offline (OfflineAudioContext) per version.
+   ========================================================================== */
+const W = 1920, H = 1080;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOutExpo = x => x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+const easeInCubic = x => x * x * x;
+const easeOutBack = (x, s = 1.70158) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
+const rng = seed => { let s = (seed >>> 0) || 1; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; };
+let GK = 1; // canvas px per logical px (shadowBlur / filter are NOT affected by transforms)
+
+/* ---------- colour / contrast helpers ---------- */
+const hex2rgb = h => { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+const relLum = ([r, g, b]) => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+const contrastOnBlack = hex => (relLum(hex2rgb(hex)) + .05) / .05;
+const mixHex = (a, b, k) => { const x = hex2rgb(a), y = hex2rgb(b); return '#' + x.map((v, i) => Math.round(lerp(v, y[i], k)).toString(16).padStart(2, '0')).join(''); };
+
+/* ---------- state ---------- */
+const CONNECT = new Set(['the','most','in','of','a','an','and','to','for','with','on','at','by','from','vs','is','was','are','that','this','as','or','but','about','why','you','were','how','what','when','who','your','their','into','than','then','if','it','its','we','our','can','could','would','will','did','does','do','be','been','being','has','have','had','keep','make','makes','let','get','might','may','must','should','cannot','after','before','during'])
+const ctl = {
+  title: document.getElementById('title'), accent: document.getElementById('accent'), white: document.getElementById('white'),
+  font: document.getElementById('font'), size: document.getElementById('size'), stagger: document.getElementById('stagger'),
+  sfxvol: document.getElementById('sfxvol'), night: document.getElementById('night'), voice: document.getElementById('voice'),
+  rim: document.getElementById('rim'), accent2: document.getElementById('accent2'), astro: document.getElementById('astro'),
+  anim: document.getElementById('anim'), letter: document.getElementById('letter'),
+  fx: document.getElementById('fx'), soundset: document.getElementById('soundset'),
+};
+// single-weight display fonts must NOT be asked for 900 (the browser would fake-bold and smear them)
+const fontW = () => ({ Unbounded: 900, Syne: 800 })[ctl.font.value.replace(/'/g, '')] || 400;
+let voice = null;            // {buffer, name, segs}
+let voiceTimes = null;       // per-line reveal times from auto-sync
+let S = null;                // computed layout/timing
+const measureCtx = document.createElement('canvas').getContext('2d');
+
+function stackLines(raw) {
+  const manual = raw.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  const roleOf = txt => txt.toLowerCase().split(/\s+/).every(w => CONNECT.has(w)) ? 'w' : 'a';
+  const mark = g => ({ text: g.text.toUpperCase(), role: g.role, num: /^\d/.test(g.text) });
+  if (manual.length > 1) return manual.map(t => mark({ text: t, role: roleOf(t) }));
+  const words = (manual[0] || '').split(/\s+/).filter(Boolean);
+  const groups = [];
+  for (const w of words) {
+    const role = CONNECT.has(w.toLowerCase()) ? 'w' : 'a', max = role === 'w' ? 18 : 14;
+    const last = groups[groups.length - 1];
+    if (last && last.role === role && (last.text + ' ' + w).length <= max) last.text += ' ' + w;
+    else groups.push({ text: w, role });
+  }
+  return groups.map(mark);
+}
+
+function computeLayout() {
+  const fontName = ctl.font.value;
+  const fontStack = `${fontName}, 'Arial Black', Impact, sans-serif`;
+  const accent = ctl.accent.value, white = ctl.white.value;
+  const lines = stackLines(ctl.title.value || 'Your title here').map((l, i) => { const color = l.num ? ctl.accent2.value : l.role === 'w' ? white : accent; return { ...l, i, color, rim: mixHex(color, '#ffffff', .7) }; });
+  const roleScale = { w: 0.82, a: 1 };
+  // measure at 100px, then fit the whole block into the frame
+  measureCtx.font = `${fontW()} 100px ${fontStack}`;
+  if ('letterSpacing' in measureCtx) measureCtx.letterSpacing = '0px';
+  lines.forEach(l => { l.w100 = measureCtx.measureText(l.text).width * roleScale[l.role]; });
+  const maxW = Math.max(...lines.map(l => l.w100), 1);
+  const blockH100 = lines.reduce((a, l) => a + 100 * roleScale[l.role] * 1.12, 0);
+  let k = Math.min(0.84 * W / maxW, 0.80 * H / Math.max(blockH100, 1)) * (ctl.size.value / 100);
+  let y = 0; const heights = lines.map(l => 100 * k * roleScale[l.role] * 1.12);
+  const total = heights.reduce((a, b) => a + b, 0);
+  y = (H - total) / 2;
+  lines.forEach((l, i) => {
+    l.size = 100 * k * roleScale[l.role]; l.w = l.w100 * k; l.cy = y + heights[i] / 2; y += heights[i];
+    // words (for the word-pop version)
+    measureCtx.font = `${fontW()} ${l.size}px ${fontStack}`;
+    const sp = measureCtx.measureText(' ').width;
+    l.words = l.text.split(' ').map(w => ({ text: w, w: measureCtx.measureText(w).width }));
+    const tw = l.words.reduce((a, w) => a + w.w, 0) + sp * (l.words.length - 1);
+    let x = W / 2 - tw / 2; l.words.forEach(w => { w.x = x + w.w / 2; x += w.w + sp; });
+  });
+  // timing
+  const gap = ctl.stagger.value / 100, t0 = 0.4;
+  lines.forEach((l, i) => { l.t = voiceTimes && voiceTimes[i] != null ? voiceTimes[i] : t0 + i * gap; });
+  const lastT = Math.max(...lines.map(l => l.t));
+  const hold = 1.5;
+  const flashAt = Math.max(lastT + hold, voice ? voice.buffer.duration + 0.15 : 0);
+  S = { lines, fontStack, accent, white, flashAt, total: flashAt + 0.62, W, H, rim: ctl.rim.checked, rimColor: mixHex(accent, '#ffffff', .7), astro: ctl.astro.checked, anim: ctl.anim.value, letter: ctl.letter.value, fw: fontW(), fx: ctl.fx.checked, snd: Math.max(0, +ctl.soundset.value || 0) };
+  lines.forEach(l => { // per-letter x positions for the Letter Jump animation
+    measureCtx.font = `${fontW()} ${l.size}px ${fontStack}`; const tot = measureCtx.measureText(l.text).width;
+    l.chars = [...l.text].map((ch, k) => ({ ch, x: measureCtx.measureText(l.text.slice(0, k)).width + measureCtx.measureText(ch).width / 2 - tot / 2 }));
+  });
+  invalidateSfx();
+  updateMeter();
+}
+
+/* ---------- drawing helpers ---------- */
+function bg(ctx) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.62);
+  g.addColorStop(0, 'rgba(80,12,14,.30)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function txt(ctx, L, o = {}) {
+  const { x = W / 2, dx = 0, dy = 0, scale = 1, alpha = 1, color = L.color, glow = 0, glowColor = null, ls = 0, blur = 0, mode = 'fill', lw = 3, fill = null, skew = 0, rot = 0, dark = false } = o;
+  ctx.save();
+  ctx.translate(x + dx, L.cy + dy); if (rot) ctx.rotate(rot); ctx.scale(scale, scale);
+  if (skew) ctx.transform(1, 0, skew, 1, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.font = `900 ${L.size}px ${S.fontStack}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = (ls * L.size) + 'px';
+  if (ls) ctx.translate(ls * L.size / 2, 0);
+  if (blur) ctx.filter = `blur(${(blur * GK).toFixed(2)}px)`;
+  if (glow) { ctx.shadowColor = glowColor || color; ctx.shadowBlur = glow * GK; }
+  if (mode === 'stroke') { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.strokeText(L.text, 0, 0); }
+  else {
+    // Rim light: a thin pale-tint edge under the fill. Pure red has low luminance, so on a dimmed phone at
+    // night the letter EDGES are what keep it readable. Only the outer half of the stroke shows (fill covers the rest).
+    if (S.rim && L.role === 'a' && !o.noRim) {
+      const g0 = ctx.shadowBlur; ctx.shadowBlur = 0;
+      if (dark) { ctx.strokeStyle = 'rgba(2,3,16,.9)'; ctx.lineWidth = Math.max(12, L.size * .13); ctx.lineJoin = 'round'; ctx.strokeText(L.text, 0, 0); }
+      ctx.strokeStyle = L.rim || S.rimColor; ctx.lineWidth = Math.max(7, L.size * .075); ctx.lineJoin = 'round';
+      ctx.strokeText(L.text, 0, 0); ctx.shadowBlur = g0;
+    }
+    ctx.fillStyle = fill || color; ctx.fillText(L.text, 0, 0);
+  }
+  ctx.restore();
+}
+const scanlines = (ctx, a = .12) => { ctx.save(); ctx.fillStyle = `rgba(0,0,0,${a})`; for (let y = 0; y < H; y += 6) ctx.fillRect(0, y, W, 2); ctx.restore(); };
+
+/* ============================================================================
+   2D SPACE THEME — shared scenery (flat vector look: stars, nebulae, planets, mascot)
+   ========================================================================== */
+const rgba = (h, a) => { const [r, g, b] = hex2rgb(h); return `rgba(${r},${g},${b},${a})`; };
+const SP = (() => {
+  const r = rng(20260);
+  const mk = (n, rMin, rMax, v, l) => [...Array(n)].map(() => ({ x: r() * W, y: r() * H, r: rMin + r() * (rMax - rMin), v, l, p: r() * 6.28, f: 1 + r() * 2.5, c: ['#ffffff', '#ffffff', '#bfe9ff', '#ffe9a8', '#ffc2f0'][Math.floor(r() * 5)], sp: r() < .12 }));
+  return {
+    stars: [...mk(120, .8, 1.6, 5, .15), ...mk(70, 1.4, 2.4, 12, .5), ...mk(26, 2.2, 3.6, 24, 1)],
+    neb: [{ x: 330, y: 260, r: 640, c: 'rgba(110,50,190,.34)', p: 1 }, { x: 1560, y: 760, r: 720, c: 'rgba(30,80,190,.30)', p: 2 }, { x: 980, y: 1010, r: 580, c: 'rgba(190,50,130,.20)', p: 3 }],
+  };
+})();
+function sparkle(ctx, x, y, s) { ctx.beginPath(); ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x, y, x + s, y); ctx.quadraticCurveTo(x, y, x, y + s); ctx.quadraticCurveTo(x, y, x - s, y); ctx.quadraticCurveTo(x, y, x, y - s); ctx.fill(); }
+function disc(ctx, x, y, r, c1, c2) { const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, c1); g.addColorStop(1, c2); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function shade(ctx, x, y, r, k = .45) { // flat terminator: everything outside a lit circle (offset to the light) is darkened
+  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); ctx.fillStyle = `rgba(6,6,34,${k})`;
+  ctx.beginPath(); ctx.rect(x - r * 2, y - r * 2, r * 4, r * 4); ctx.arc(x - r * .34, y - r * .34, r, 0, 7); ctx.fill('evenodd'); ctx.restore();
+}
+function planets(ctx, t, sh = 0) {
+  sh = Math.min(sh, 150); // cap the drift so planets never creep into the title block
+  const bob = (p, a = 7) => Math.sin(t * .5 + p) * a;
+  { // ocean world, bottom-left
+    const x = 190 - sh * .2, y = 915 + bob(1), r = 215; disc(ctx, x, y, r, '#37cdbd', '#1b64a8');
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); ctx.fillStyle = '#7fdc6e';
+    [[-.35, -.25, .32, .2], [.28, .12, .26, .34], [-.1, .5, .3, .16], [.45, -.42, .2, .15]].forEach(([a, b, w, h], i) => { ctx.beginPath(); ctx.ellipse(x + a * r, y + b * r, w * r, h * r, a * 3 + i, 0, 7); ctx.fill(); });
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; [[-.1, -.62, .3, .05], [.3, .55, .26, .045]].forEach(([a, b, w, h]) => { ctx.beginPath(); ctx.ellipse(x + a * r, y + b * r, w * r, h * r, .2, 0, 7); ctx.fill(); });
+    ctx.restore(); shade(ctx, x, y, r);
+  }
+  { // ringed gas giant, top-right
+    const x = 1700 - sh * .3, y = 175 + bob(2, 6), r = 98;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-.32);
+    ctx.strokeStyle = 'rgba(255,214,150,.55)'; ctx.lineWidth = 16; ctx.beginPath(); ctx.ellipse(0, 0, r * 1.95, r * .52, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,170,110,.4)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(0, 0, r * 2.25, r * .6, 0, Math.PI, Math.PI * 2); ctx.stroke(); ctx.restore();
+    disc(ctx, x, y, r, '#ffb15e', '#d2542f');
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.clip(); ctx.fillStyle = 'rgba(255,230,190,.3)'; [-.5, -.12, .3].forEach((k, i) => ctx.fillRect(x - r, y + k * r, r * 2, r * (.14 + i * .03))); ctx.restore(); shade(ctx, x, y, r);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-.32);
+    ctx.strokeStyle = 'rgba(255,214,150,.9)'; ctx.lineWidth = 16; ctx.beginPath(); ctx.ellipse(0, 0, r * 1.95, r * .52, 0, 0, Math.PI); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,170,110,.6)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(0, 0, r * 2.25, r * .6, 0, 0, Math.PI); ctx.stroke(); ctx.restore();
+  }
+  { // cratered moon, top-left
+    const x = 255 - sh * .15, y = 165 + bob(3, 5), r = 54; disc(ctx, x, y, r, '#cfc8ee', '#8e86bd');
+    ctx.fillStyle = 'rgba(80,70,130,.4)'; [[-.3, -.2, .2], [.25, .3, .15], [.2, -.35, .11]].forEach(([a, b, k]) => { ctx.beginPath(); ctx.arc(x + a * r, y + b * r, k * r, 0, 7); ctx.fill(); }); shade(ctx, x, y, r);
+  }
+  { // small red world, bottom-centre-right
+    const x = 1440 - sh * .35, y = 990 + bob(4, 5), r = 42; disc(ctx, x, y, r, '#ff7a6a', '#b3263c'); shade(ctx, x, y, r);
+  }
+}
+function space(ctx, t, o = {}) {
+  const warp = o.warp || 0, cx = W / 2, cy = H / 2;
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#060922'); g.addColorStop(.55, '#12093a'); g.addColorStop(1, '#1d0c42'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const n of SP.neb) { const x = n.x + Math.sin(t * .12 + n.p) * 30, y = n.y + Math.cos(t * .1 + n.p) * 20, rg = ctx.createRadialGradient(x, y, 0, x, y, n.r); rg.addColorStop(0, n.c); rg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = rg; ctx.fillRect(x - n.r, y - n.r, n.r * 2, n.r * 2); }
+  for (const s of SP.stars) {
+    const x = ((s.x - t * s.v * (1 - warp * .9) - (o.shift || 0) * (.4 + s.l)) % W + W) % W, y = s.y, tw = .55 + .45 * Math.sin(t * s.f + s.p);
+    ctx.globalAlpha = Math.min(1, tw + warp * .4); ctx.fillStyle = s.c; ctx.strokeStyle = s.c;
+    if (warp > .03) {
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, px = cx + dx * (1 + warp * .5), py = cy + dy * (1 + warp * .5), len = warp * (30 + s.l * 260 + d * .25);
+      ctx.lineWidth = s.r; ctx.beginPath(); ctx.moveTo(px - ux * len, py - uy * len); ctx.lineTo(px, py); ctx.stroke();
+    } else if (s.sp) sparkle(ctx, x, y, s.r * 4.4);
+    else if (s.r < 1.8) ctx.fillRect(x, y, s.r * 1.6, s.r * 1.6);
+    else { ctx.beginPath(); ctx.arc(x, y, s.r, 0, 7); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  if (o.planets !== false) planets(ctx, t, o.shift || 0);
+  { // shooting star every ~2.6 s
+    const k = Math.floor(t / 2.6), p = (t - k * 2.6) / .55;
+    if (t >= 0 && p < 1) {
+      const r = rng(k * 77 + 5), sx = W * (.25 + r() * .65), sy = H * (.04 + r() * .3), ang = Math.PI * (.78 + r() * .08), L = 380, e = easeOutCubic(p), hx = sx + Math.cos(ang) * 700 * e, hy = sy + Math.sin(ang) * 700 * e;
+      const gr = ctx.createLinearGradient(hx, hy, hx - Math.cos(ang) * L, hy - Math.sin(ang) * L); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.save(); ctx.globalAlpha = 1 - p * p; ctx.strokeStyle = gr; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx - Math.cos(ang) * L, hy - Math.sin(ang) * L); ctx.stroke(); ctx.restore();
+    }
+  }
+}
+function scrim(ctx, a = .6) { // soft dark pool behind the title so nothing in the scenery fights the text
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(1.75, 1);
+  const g = ctx.createRadialGradient(0, 0, 40, 0, 0, 560); g.addColorStop(0, `rgba(3,4,20,${a})`); g.addColorStop(1, 'rgba(3,4,20,0)');
+  ctx.fillStyle = g; ctx.fillRect(-W, -H, W * 2, H * 2); ctx.restore();
+}
+function astronaut(ctx, x, y, s, t, wave) { // little cartoon mascot, the "knight" of this theme
+  ctx.save(); ctx.translate(x, y + Math.sin(t * 1.3) * 10 * s); ctx.rotate(Math.sin(t * .8) * .1); ctx.scale(s, s);
+  ctx.strokeStyle = '#0b1030'; ctx.lineWidth = 6; ctx.lineJoin = 'round';
+  const rr = (a, b, w, h, r, fill) => { ctx.beginPath(); ctx.roundRect(a, b, w, h, r); ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); };
+  rr(-64, -30, 128, 120, 30, '#8f9bd6'); rr(-48, -20, 96, 112, 28, '#f4f6ff'); rr(-24, 12, 48, 34, 8, '#ff9a3c');
+  rr(-42, 84, 34, 60, 14, '#f4f6ff'); rr(8, 84, 34, 60, 14, '#f4f6ff'); rr(-46, 132, 42, 22, 10, '#6d7bd6'); rr(6, 132, 42, 22, 10, '#6d7bd6');
+  ctx.save(); ctx.translate(-48, 0); ctx.rotate(-.5 - wave * 1.7 + Math.sin(t * 9) * .12 * wave); rr(-14, -8, 28, 70, 14, '#f4f6ff'); ctx.restore();
+  ctx.save(); ctx.translate(48, 0); ctx.rotate(.45 + Math.sin(t * 1.1) * .1); rr(-14, -8, 28, 70, 14, '#f4f6ff'); ctx.restore();
+  ctx.beginPath(); ctx.arc(0, -62, 56, 0, 7); ctx.fillStyle = '#f4f6ff'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(-38, -88, 76, 50, 24); const vg = ctx.createLinearGradient(0, -88, 0, -38); vg.addColorStop(0, '#2c3f9a'); vg.addColorStop(1, '#0e1544'); ctx.fillStyle = vg; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(-16, -74, 10, 5, -.5, 0, 7); ctx.fillStyle = 'rgba(190,235,255,.9)'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(30, -108); ctx.lineTo(42, -136); ctx.stroke(); ctx.beginPath(); ctx.arc(43, -141, 7, 0, 7); ctx.fillStyle = '#ff5a5a'; ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function astro(ctx, t) {
+  if (!S.astro) return; let wave = 0;
+  for (const L of S.lines) { const dt = t - L.t; if (dt >= 0 && dt < 1.2) wave = Math.max(wave, Math.exp(-dt * 2.2)); }
+  astronaut(ctx, W - 175, H - 135, .72, t, wave);
+}
+const exitW = t => clamp((t - S.flashAt) / .5);
+// glyph sample points for the Stardust version (start scatter + delay baked in so it is deterministic)
+function samplePts(L, fontStack) {
+  const cw = Math.ceil(L.w + 80), ch = Math.ceil(L.size * 1.3), c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const x = c.getContext('2d'); x.font = `900 ${L.size}px ${fontStack}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText(L.text, cw / 2, ch / 2);
+  const d = x.getImageData(0, 0, cw, ch).data, pts = [], step = Math.max(8, Math.round(L.size / 12)), r = rng(L.i * 17 + 3);
+  for (let y = 0; y < ch; y += step) for (let xx = 0; xx < cw; xx += step) if (d[(y * cw + xx) * 4 + 3] > 128) pts.push([xx - cw / 2 + (r() - .5) * step * .6, y - ch / 2 + (r() - .5) * step * .6, (r() - .5) * 1900, (r() - .5) * 1000, r() * .14]);
+  return pts;
+}
+
+/* ============================================================================
+   WARP SNAP — palettes (built-in + your own) × lettering × 3 animations
+   Clarity rules: solid saturated fills, dark outline UNDER the letters (or the Clean shadow option),
+   no blur over letter faces, and an idle state that is still fully readable.
+   ========================================================================== */
+const OUT = '#050824';
+const shadeOf = (h, k) => mixHex(h, '#000000', k), tintOf = (h, k) => mixHex(h, '#ffffff', k);
+const crOf = (a, b) => { const la = relLum(hex2rgb(a)), lb = relLum(hex2rgb(b)); return (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05); };
+const clone = o => JSON.parse(JSON.stringify(o));
+const lerpStops = (stops, u) => { const x = clamp(u) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)); return mixHex(stops[i], stops[i + 1], x - i); };
+
+/* ---------- palette model ----------
+   mode 'role'      : number line -> num, key lines -> key, small lines -> small
+   mode 'cycle-key' : key lines cycle through colors[] (number -> num, small -> small)
+   mode 'cycle-all' : every line cycles through colors[]
+   mode 'gradient'  : key lines share one gradient built from colors[] (small -> small)   */
+const BUILTIN = [
+  { name: 'Cosmic Gold & Cyan', mode: 'role', num: '#ffd166', key: '#5ee7ff', small: '#ffffff', colors: ['#5ee7ff', '#ffd166'], out: OUT, desc: 'Gold number, cyan key words, white small words. The clean default.' },
+  { name: 'Rainbow Nebula', mode: 'cycle-key', num: '#ffd166', key: '#5ee7ff', small: '#ffffff', colors: ['#ffd166', '#ff9f43', '#ff6b9d', '#c77dff', '#5ee7ff', '#7dffb0'], out: OUT, desc: 'Every key line gets its own nebula colour, top to bottom.' },
+  { name: 'Pop Yellow & White', mode: 'cycle-all', num: '#ffe14d', key: '#ffe14d', small: '#ffffff', colors: ['#ffe14d', '#ffffff'], out: '#000000', desc: 'Alternating yellow and white with a hard black outline. The classic thumbnail look.' },
+  { name: 'Sunset Gradient', mode: 'gradient', num: '#ffe27a', key: '#ff6fa0', small: '#ffffff', colors: ['#ffe27a', '#ffb35a', '#ff6fa0', '#c077ff', '#7aa2ff'], out: OUT, desc: 'One smooth gradient flowing down the whole title block.' },
+  { name: 'Ice & Fire', mode: 'cycle-key', num: '#ffd166', key: '#5ee7ff', small: '#ffffff', colors: ['#5ee7ff', '#ff8a3d'], out: OUT, desc: 'Key lines alternate cold cyan and hot orange.' },
+  { name: 'Lime Terminal', mode: 'role', num: '#ffe14d', key: '#b6ff4d', small: '#eaffd0', colors: ['#b6ff4d', '#ffe14d'], out: OUT, desc: 'Acid lime on deep space. Sci-fi lab readout.' },
+  { name: 'Hot Pink & Cyan', mode: 'cycle-key', num: '#ffe14d', key: '#ff5fc8', small: '#ffffff', colors: ['#ff5fc8', '#5ee7ff'], out: OUT, desc: 'Neon pink and electric cyan trade places line by line.' },
+  { name: 'Violet Dream', mode: 'role', num: '#ffd166', key: '#d9b4ff', small: '#ffffff', colors: ['#d9b4ff', '#ffd166'], out: '#12053a', desc: 'Soft lavender on a deep violet outline. Calmer and more mysterious.' },
+  { name: 'Reference Red & Gold', mode: 'role', num: '#ffd166', key: '#ff6a5e', small: '#ffffff', colors: ['#ff6a5e', '#ffd166'], out: OUT, desc: 'The red of your reference clip, brightened so it reads in the dark.' },
+  { name: 'Solar Flare', mode: 'role', num: '#ff8a3d', key: '#ffc233', small: '#fff7e0', colors: ['#ffc233', '#ff8a3d'], out: '#1a0a02', desc: 'Warm gold and orange, like looking at the sun.' },
+  { name: 'Aurora', mode: 'cycle-key', num: '#ffe14d', key: '#7dffb0', small: '#ffffff', colors: ['#7dffb0', '#5ee7ff', '#c77dff'], out: OUT, desc: 'Northern-lights green, teal and violet cycling down the title.' },
+  { name: 'Mono Ice', mode: 'role', num: '#ffffff', key: '#aee8ff', small: '#ffffff', colors: ['#aee8ff', '#ffffff'], out: OUT, desc: 'Almost-white pale blue. Quiet, cold, very clean.' },
+];
+const MODE_DESC = { role: 'Number, key words and small words each have their own colour.', 'cycle-key': 'Your palette colours cycle through the key lines.', 'cycle-all': 'Your palette colours cycle through every line.', gradient: 'Your palette colours flow as a gradient down the title.' };
+let CUSTOM = []; try { CUSTOM = JSON.parse(localStorage.getItem('warpSnapPalettes') || '[]'); } catch (_) { CUSTOM = []; }
+let draft = clone(BUILTIN[0]); draft.name = 'My palette';
+let PALS = [], VERSIONS = [];
+const persist = () => { try { localStorage.setItem('warpSnapPalettes', JSON.stringify(CUSTOM)); } catch (_) {} };
+const palColors = p => p.mode === 'role' ? [p.num, p.key, p.small] : p.mode === 'gradient' ? [...p.colors, p.small] : p.mode === 'cycle-all' ? p.colors.slice() : [...p.colors, p.num, p.small];
+const swOf = p => p.mode === 'role' ? [p.num, p.key, p.small] : p.mode === 'gradient' ? p.colors.slice(0, 5) : [...p.colors.slice(0, 5), p.small];
+const clarOf = p => { const cols = palColors(p), o = p.out || OUT; return `Letter clarity: ${Math.min(...cols.map(c => crOf(c, o))).toFixed(1)}:1 vs outline · ${Math.min(...cols.map(c => crOf(c, '#12093a'))).toFixed(1)}:1 vs space`; };
+function toPattern(p) {
+  return {
+    out: p.out || OUT, grad: p.mode === 'gradient', stops: p.colors.length > 1 ? p.colors : [p.colors[0], p.colors[0]],
+    c: L => {
+      if (p.mode === 'cycle-all') return p.colors[L.i % p.colors.length];
+      if (L.role === 'w' && !L.num) return p.small;
+      if (p.mode === 'role') return L.num ? p.num : p.key;
+      if (p.mode === 'cycle-key') return L.num ? p.num : p.colors[L.ki % p.colors.length];
+      return null; // gradient
+    },
+  };
+}
+function lineSpec(pat, L) {
+  const base = pat.c(L);
+  if (pat.grad && !base) { const top = S.lines[0].cy, bot = S.lines[S.lines.length - 1].cy, u = (L.cy - top) / Math.max(1, bot - top); return { c: lerpStops(pat.stops, u), stops: [lerpStops(pat.stops, u - .09), lerpStops(pat.stops, u + .09)] }; }
+  return { c: base };
+}
+function makeVersion(p, i) {
+  const kind = i < BUILTIN.length ? 'builtin' : i < BUILTIN.length + CUSTOM.length ? 'custom' : 'draft';
+  return { name: p.name, tag: i === 0 ? 'Your pick' : kind === 'custom' ? 'Mine' : kind === 'draft' ? 'Editing live' : '', kind, ci: i - BUILTIN.length, sw: swOf(p), draw: (ctx, t) => warp(ctx, t, toPattern(PALS[i])), desc: p.desc || MODE_DESC[p.mode], clar: clarOf(p) };
+}
+function rebuildPals() { PALS = [...BUILTIN, ...CUSTOM, draft]; VERSIONS = PALS.map(makeVersion); }
+rebuildPals();
+
+/* ---------- lettering ---------- */
+// dim: 0..1 toward deep navy (idle); flash: 0..1 toward white (the snap)
+function letters(ctx, L, spec, o = {}) {
+  const { text = L.text, x = 0, dx = 0, dy = 0, scale = 1, alpha = 1, dim = 0, flash = 0, glow = 0 } = o;
+  const size = L.size, out = S.outline, tint = c => mixHex(mixHex(c, '#0b1236', dim), '#ffffff', flash);
+  const col = tint(spec.c), top = spec.stops ? tint(spec.stops[0]) : col, bot = spec.stops ? tint(spec.stops[1]) : col;
+  ctx.save(); ctx.translate(W / 2 + dx + x * scale, L.cy + dy); ctx.scale(scale, scale); ctx.globalAlpha = alpha;
+  ctx.font = `${S.fw} ${size}px ${S.fontStack}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  const lw = size * .17, clean = S.letter === 'clean';
+  if (!clean) {
+    if (glow > 0) { ctx.save(); ctx.shadowColor = rgba(spec.c, .8); ctx.shadowBlur = glow * GK; ctx.strokeStyle = out; ctx.lineWidth = lw; ctx.strokeText(text, 0, 0); ctx.restore(); } // glow sits BEHIND the outline
+    if (S.letter === 'block') {
+      const depth = size * .17, ex = .45, ey = .9; ctx.strokeStyle = out; ctx.lineWidth = lw;
+      for (let k = depth; k >= 0; k -= depth / 4) ctx.strokeText(text, k * ex, k * ey);
+      ctx.fillStyle = shadeOf(col, .55); for (let k = depth; k > 0; k -= 1.5) ctx.fillText(text, k * ex, k * ey);
+      ctx.lineWidth = size * .05; ctx.strokeStyle = shadeOf(col, .65); ctx.strokeText(text, 0, 0);
+    } else { ctx.strokeStyle = out; ctx.lineWidth = lw; ctx.strokeText(text, 0, 0); }
+  }
+  let fill = col;
+  if (S.letter === 'chrome' || spec.stops) {
+    const g = ctx.createLinearGradient(0, -size / 2, 0, size / 2);
+    if (S.letter === 'chrome') { g.addColorStop(0, tintOf(top, .55)); g.addColorStop(.48, top); g.addColorStop(.52, shadeOf(bot, .12)); g.addColorStop(1, shadeOf(bot, .32)); } else { g.addColorStop(0, top); g.addColorStop(1, bot); }
+    fill = g;
+  }
+  if (clean) { ctx.shadowColor = 'rgba(2,3,16,.85)'; ctx.shadowBlur = size * .12 * GK; ctx.shadowOffsetY = size * .045 * GK; } // soft drop shadow only: no outline at all
+  ctx.fillStyle = fill; ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+// Optional accents (OFF by default): speed bars from both ends + a thin shockwave ring.
+function snapFx(ctx, L, spec, dt) {
+  if (!S.fx || dt < 0 || dt > .6) return;
+  const q = clamp(dt / .5), e = easeOutCubic(q);
+  ctx.save(); ctx.globalAlpha = (1 - q) * .9; ctx.fillStyle = spec.c; ctx.shadowColor = spec.c; ctx.shadowBlur = 14 * GK;
+  const half = L.w / 2 + L.size * .1, len = 80 + 260 * e, thick = Math.max(4, L.size * .05);
+  for (const sg of [-1, 1]) for (const [oy, f] of [[-.18, 1], [.18, .7]]) { const x0 = W / 2 + sg * (half + 40 + 60 * e), y = L.cy + oy * L.size; ctx.fillRect(sg > 0 ? x0 : x0 - len * f, y - thick / 2, len * f, thick); }
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha = .5 * (1 - q); ctx.strokeStyle = spec.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(W / 2, L.cy, L.w * .5 + 40 + 220 * e, L.size * .6 + 40 * e, 0, 0, 7); ctx.stroke(); ctx.restore();
+}
+function drawLine(ctx, t, pat, L) {
+  const spec = lineSpec(pat, L), dt = t - L.t;
+  if (S.anim === 'jump') { // letters flash and hop one after another across the line
+    for (let k = 0; k < L.chars.length; k++) {
+      const c = L.chars[k]; if (c.ch === ' ') continue;
+      const dk = t - (L.t + k * .03);
+      if (dk < 0) { letters(ctx, L, spec, { text: c.ch, x: c.x, dim: .5 }); continue; }
+      const p = clamp(dk / .22);
+      letters(ctx, L, spec, { text: c.ch, x: c.x, dy: -L.size * .14 * Math.sin(p * Math.PI), scale: 1 + .09 * Math.pow(1 - p, 2), flash: 1 - clamp(dk / .08), glow: 6 * Math.exp(-dk * 6) });
+    }
+    snapFx(ctx, L, spec, dt); return;
+  }
+  if (S.anim === 'arrive') { // the line flies out of the vanishing point with speed streaks, then snaps
+    const T = .36, p = clamp((t - (L.t - T)) / T); if (t < L.t - T) return;
+    const e = easeOutCubic(p), cy = H / 2;
+    if (p < 1) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = rgba(spec.c, .8); ctx.lineWidth = 3; ctx.globalAlpha = 1 - p; ctx.beginPath(); const r = rng(L.i * 41 + 7);
+      for (let k = 0; k < 16; k++) { const a = r() * Math.PI * 2, d0 = 40 + r() * 200, d1 = d0 + (1 - p) * 700 * (.4 + r()); ctx.moveTo(W / 2 + Math.cos(a) * d0 * 1.6, cy + Math.sin(a) * d0 * .6); ctx.lineTo(W / 2 + Math.cos(a) * d1 * 1.6, cy + Math.sin(a) * d1 * .6); }
+      ctx.stroke(); ctx.restore(); }
+    letters(ctx, L, spec, { dy: (cy - L.cy) * (1 - e), scale: .12 + .88 * e, alpha: clamp(p * 3), flash: p >= 1 ? 1 - clamp(dt / .09) : .3 * (1 - p), glow: 10 * (1 - e) });
+    snapFx(ctx, L, spec, dt); return;
+  }
+  // classic Warp Snap: readable idle state -> snap to full colour
+  if (dt < 0) { letters(ctx, L, spec, { dim: .5 }); return; }
+  const p = clamp(dt / .18);
+  letters(ctx, L, spec, { scale: 1 + .075 * Math.pow(1 - p, 2), flash: 1 - clamp(dt / .09), glow: 4 + 10 * Math.exp(-dt * 6) });
+  snapFx(ctx, L, spec, dt);
+}
+function warp(ctx, t, pat) {
+  S.outline = pat.out;
+  let ki = 0; for (const L of S.lines) L.ki = (L.role === 'a' && !L.num) ? ki++ : 0;
+  let pulse = 0, sx = 0, sy = 0, shift = 0;
+  for (const L of S.lines) { const dt = t - L.t; if (dt >= 0) { shift += easeOutCubic(clamp(dt / .5)) * 70; if (dt < .4) pulse = Math.max(pulse, .22 * Math.exp(-dt * 9)); if (dt < .25) { const a = 7 * Math.exp(-dt * 22), r = rng(Math.floor(dt * 60) + L.i * 31); sx += (r() - .5) * 2 * a; sy += (r() - .5) * 2 * a; } } }
+  space(ctx, t, { warp: Math.max(1 - easeOutCubic(clamp(t / 1.1)), pulse, exitW(t)), shift }); scrim(ctx, .72); astro(ctx, t);
+  ctx.save(); ctx.translate(sx, sy); for (const L of S.lines) drawLine(ctx, t, pat, L); ctx.restore();
+}
+function updateMeter() {
+  const m = document.getElementById('meter'); m.innerHTML = '';
+  const p = PALS[typeof sel === 'number' && PALS[sel] ? sel : 0], cols = palColors(p), out = p.out || OUT, clean = S && S.letter === 'clean';
+  [['Letters vs outline', Math.min(...cols.map(c => crOf(c, out)))], ['Letters vs space', Math.min(...cols.map(c => crOf(c, '#12093a')))]].forEach(([l, v]) => {
+    if (clean && l === 'Letters vs outline') return;
+    const s = document.createElement('span'); s.className = 'pill ' + (v >= 4.5 ? 'ok' : 'warn'); s.textContent = `${l} ${v.toFixed(1)}:1 ${v >= 7 ? '✓✓' : v >= 4.5 ? '✓' : '— low'}`; m.appendChild(s);
+  });
+}
+
+/* ---------- palette editor (always edits the "draft" card, the last one) ---------- */
+const byId = id => document.getElementById(id);
+function renderChips() {
+  const box = byId('pal-colors'); box.innerHTML = '';
+  draft.colors.forEach((c, i) => { const inp = document.createElement('input'); inp.type = 'color'; inp.value = c; inp.addEventListener('input', () => { draft.colors[i] = inp.value; touchDraft(); }); box.appendChild(inp); });
+}
+function syncEditor() {
+  byId('pal-name').value = draft.name; byId('pal-mode').value = draft.mode;
+  byId('pal-num').value = draft.num; byId('pal-key').value = draft.key; byId('pal-small').value = draft.small; byId('pal-out').value = draft.out || OUT;
+  renderChips();
+}
+function refreshCard(i) { VERSIONS[i] = makeVersion(PALS[i], i); if (cards[i]) fillCard(cards[i], i); }
+function touchDraft() { const di = PALS.length - 1; if (sel !== di) select(di, false); refreshCard(di); byId('vname').textContent = `${di + 1}. ${PALS[di].name}`; updateMeter(); redrawAll(); }
+function initPaletteUI() {
+  byId('pal-name').addEventListener('input', e => { draft.name = e.target.value || 'My palette'; touchDraft(); });
+  byId('pal-mode').addEventListener('change', e => { draft.mode = e.target.value; touchDraft(); });
+  [['pal-num', 'num'], ['pal-key', 'key'], ['pal-small', 'small'], ['pal-out', 'out']].forEach(([id, k]) => byId(id).addEventListener('input', e => { draft[k] = e.target.value; touchDraft(); }));
+  byId('pal-add').onclick = () => { if (draft.colors.length < 8) { draft.colors.push(draft.colors[draft.colors.length - 1] || '#ffffff'); renderChips(); touchDraft(); } };
+  byId('pal-rem').onclick = () => { if (draft.colors.length > 2) { draft.colors.pop(); renderChips(); touchDraft(); } };
+  byId('pal-copy').onclick = () => {
+    const di = PALS.length - 1; if (sel === di) return toast('You are already editing your palette');
+    draft = clone(PALS[sel]); draft.name = 'My ' + draft.name; PALS[di] = draft; syncEditor(); select(di, false); refreshCard(di); updateMeter(); redrawAll(); toast('Copied. Change anything on the right');
+  };
+  byId('pal-save').onclick = () => {
+    const p = clone(draft); p.name = (p.name || 'My palette'); CUSTOM.push(p); persist(); rebuildPals(); buildCards(); select(BUILTIN.length + CUSTOM.length - 1, false); toast('Saved to your palettes');
+  };
+  syncEditor();
+}
+function deleteCustom(ci) { CUSTOM.splice(ci, 1); persist(); rebuildPals(); buildCards(); select(0, false); toast('Palette deleted'); }
+
+/* ============================================================================
+   Frame renderer (with the shared exit: bloom → blur → fade, like the reference)
+   ========================================================================== */
+function renderFrame(cv, vi, t) {
+  const ctx = cv.getContext('2d'); GK = cv.width / W;
+  const p = (t - S.flashAt) / .62;
+  const draw = (c, tt) => { c.setTransform(GK, 0, 0, GK, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.filter = 'none'; c.shadowBlur = 0; VERSIONS[vi].draw(c, tt); };
+  if (p <= 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); draw(ctx, Math.max(0, t)); return; }
+  const off = cv._off || (cv._off = document.createElement('canvas')); off.width = cv.width; off.height = cv.height;
+  const o = off.getContext('2d'); draw(o, t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.shadowBlur = 0;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const q = clamp(p), fade = 1 - easeInCubic(q);
+  ctx.filter = `blur(${(q * 30 * GK).toFixed(1)}px) brightness(${(1 + 1.2 * Math.sin(q * Math.PI)).toFixed(2)})`;
+  ctx.globalAlpha = fade; ctx.drawImage(off, 0, 0); ctx.filter = 'none';
+  // bloom: a soft centred glow (background stays dark, like the reference) — not a full-screen wash
+  const bl = Math.max(0, Math.sin(Math.min(1, q * 1.7) * Math.PI) * (1 - q));
+  if (bl > 0) {
+    const rg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, 0, cv.width / 2, cv.height / 2, cv.width * .5);
+    rg.addColorStop(0, `rgba(255,236,226,${(.34 * bl).toFixed(3)})`); rg.addColorStop(1, 'rgba(255,236,226,0)');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, cv.width, cv.height);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ============================================================================
+   Sound design — layered synthesis rendered offline.
+   Every sound is built from several layers (sub body, punch, noise transient, inharmonic metal ring, air),
+   pushed through soft saturation, panned in stereo, sent to a generated hall reverb, then glued by a
+   compressor and a gentle high shelf. Hits are tuned to a musical scale so the title "builds".
+   ========================================================================== */
+const SR = 44100;
+const NBUF = new WeakMap();
+function noiseOf(c, seed = 1) { let m = NBUF.get(c); if (!m) NBUF.set(c, m = {}); if (!m[seed]) { const n = Math.floor(c.sampleRate * 3), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), r = rng(seed * 7919 + 3); for (let i = 0; i < n; i++) d[i] = r() * 2 - 1; m[seed] = b; } return m[seed]; }
+const G = (c, v = 0) => { const g = c.createGain(); g.gain.value = v; return g; };
+// send a node to the stereo dry bus (panned) and to the reverb
+function out(c, node, { pan = 0, wet = .2, gain = 1 } = {}) {
+  const g = G(c, gain), p = c.createStereoPanner(); p.pan.value = pan; node.connect(g); g.connect(p); p.connect(c._dry);
+  if (wet > 0) { const w = G(c, wet); g.connect(w); w.connect(c._rev); } return g;
+}
+function env(c, t, { a = .002, d = .3, peak = 1, floor = .0001 }) { const g = G(c); g.gain.setValueAtTime(floor, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, floor * 2), t + a); g.gain.exponentialRampToValueAtTime(floor, t + a + d); return g; }
+function osc(c, type, f0, f1, t, dur, glide = null) { const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + (glide || dur)); o.start(t); o.stop(t + dur + .1); return o; }
+function nsrc(c, t, dur, seed) { const s = c.createBufferSource(); s.buffer = noiseOf(c, seed); s.loop = true; s.start(t); s.stop(t + dur + .1); return s; }
+function bq(c, type, f, q = .7) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
+function sat(c, k = 2) { const w = c.createWaveShaper(), n = 1024, cv = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; cv[i] = Math.tanh(k * x) / Math.tanh(k); } w.curve = cv; w.oversample = '2x'; return w; }
+// generated stereo hall: decaying noise whose high end closes over time (dark, natural tail)
+function mkIR(c, dur = 2.4, decay = 3.4) {
+  const n = Math.floor(dur * c.sampleRate), b = c.createBuffer(2, n, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch), r = rng(7 + ch * 101); let lp = 0;
+    for (let i = 0; i < n; i++) { const x = i / n, a = Math.pow(1 - x, decay), k = .6 * (1 - x) + .04; lp += k * ((r() * 2 - 1) - lp); d[i] = lp * a * (i < 500 ? i / 500 : 1); } }
+  return b;
+}
+
+const VOICE = {
+  // The signature snap: sub body + punch + noise crack + inharmonic metal ring tuned to a note.
+  hit(c, t, p = {}) {
+    const v = p.v ?? 1, k = p.p ?? 1, pan = p.pan ?? 0, ring = p.ring ?? true, long = p.long ?? 1;
+    { const e = env(c, t, { a: .004, d: .3 * long, peak: .55 * v }), o = osc(c, 'sine', 130 * k, 46 * k, t, .4 * long, .12), s = sat(c, 3.2); o.connect(s); s.connect(e); out(c, e, { wet: .1 }); }
+    { const e = env(c, t, { a: .002, d: .18, peak: .75 * v }), o = osc(c, 'triangle', 300 * k, 110 * k, t, .22, .05); o.connect(e); out(c, e, { pan, wet: .15 }); }
+    { const e = env(c, t, { a: .0008, d: .035, peak: .6 * v }), s = nsrc(c, t, .06, 11), h = bq(c, 'highpass', 2800, .8); s.connect(h); h.connect(e); out(c, e, { pan, wet: .1 }); }
+    { const e = env(c, t, { a: .001, d: .1, peak: .5 * v }), s = nsrc(c, t, .1, 12), b = bq(c, 'bandpass', 1400 * k, 1.1); s.connect(b); b.connect(e); out(c, e, { pan, wet: .2 }); }
+    if (ring) { const f = p.note ?? 587; for (const [m, g, d] of [[1, .5, .9], [2.76, .3, .55], [5.4, .18, .35], [8.93, .1, .22]]) { const e = env(c, t + .003, { a: .003, d, peak: .17 * g * v }), o = osc(c, 'sine', f * m, f * m, t, d + .1); o.connect(e); out(c, e, { pan: pan * .6, wet: .45 }); } }
+  },
+  // Air whoosh that travels across the stereo field.
+  air(c, t, p = {}) {
+    const du = p.dur ?? .4, up = (p.dir ?? 1) > 0, v = p.v ?? 1, s = nsrc(c, t, du, 21), b = bq(c, 'bandpass', up ? 350 : 4200, 1.3), hp = bq(c, 'highpass', 180);
+    b.frequency.setValueAtTime(up ? 350 : 4200, t); b.frequency.exponentialRampToValueAtTime(up ? 4200 : 350, t + du);
+    const e = c.createGain(); e.gain.setValueAtTime(.0001, t); e.gain.exponentialRampToValueAtTime(.95 * v, t + du * .55); e.gain.exponentialRampToValueAtTime(.0001, t + du);
+    s.connect(b); b.connect(hp); hp.connect(e);
+    const pn = c.createStereoPanner(); pn.pan.setValueAtTime(p.pan0 ?? -.7, t); pn.pan.linearRampToValueAtTime(p.pan1 ?? .7, t + du); e.connect(pn); pn.connect(c._dry);
+    const w = G(c, .3); e.connect(w); w.connect(c._rev);
+  },
+  // Hyperspace opening: detuned saws through a closing resonant filter + wind + sub whoom.
+  warp(c, t, p = {}) {
+    const du = p.dur ?? 1.1, v = p.v ?? 1, lp = bq(c, 'lowpass', 9000, 5);
+    lp.frequency.setValueAtTime(9000, t); lp.frequency.exponentialRampToValueAtTime(260, t + du);
+    const e = env(c, t, { a: .05, d: du, peak: .6 * v });
+    for (const dtn of [-14, 0, 14]) { const o = osc(c, 'sawtooth', 380, 80, t, du, du); o.detune.value = dtn; const og = G(c, .33); o.connect(og); og.connect(lp); }
+    lp.connect(e); out(c, e, { wet: .45 });
+    { const s = nsrc(c, t, du, 31), b = bq(c, 'bandpass', 7000, .8); b.frequency.setValueAtTime(7000, t); b.frequency.exponentialRampToValueAtTime(300, t + du); const e2 = env(c, t, { a: .04, d: du * .95, peak: .75 * v }); s.connect(b); b.connect(e2); out(c, e2, { wet: .35 }); }
+    { const e3 = env(c, t, { a: .08, d: du * .9, peak: .26 * v }), o = osc(c, 'sine', 100, 42, t, du); o.connect(e3); out(c, e3, { wet: .1 }); }
+  },
+  riser(c, t, p = {}) {
+    const du = p.dur ?? .7, v = p.v ?? 1;
+    { const s = nsrc(c, t, du, 41), b = bq(c, 'bandpass', 400, 2.2); b.frequency.setValueAtTime(400, t); b.frequency.exponentialRampToValueAtTime(9000, t + du); const e = env(c, t, { a: du * .95, d: du * .05, peak: .9 * v }); s.connect(b); b.connect(e); out(c, e, { wet: .3 }); }
+    { const lp = bq(c, 'lowpass', 500, 1); lp.frequency.setValueAtTime(500, t); lp.frequency.exponentialRampToValueAtTime(7000, t + du); const e = env(c, t, { a: du * .95, d: du * .05, peak: .26 * v }); for (const dtn of [-10, 10]) { const o = osc(c, 'sawtooth', 110, 440, t, du, du); o.detune.value = dtn; o.connect(lp); } lp.connect(e); out(c, e, { wet: .3 }); }
+  },
+  // Exit impact: long sub, noise body, crash and a bell cluster, drenched in reverb.
+  boom(c, t, p = {}) {
+    const v = p.v ?? 1;
+    { const e = env(c, t, { a: .006, d: 1.5, peak: .6 * v }), o = osc(c, 'sine', 72, 36, t, 1.6, .7), s = sat(c, 2.6); o.connect(s); s.connect(e); out(c, e, { wet: .22 }); }
+    { const e = env(c, t, { a: .002, d: .9, peak: .85 * v }), s = nsrc(c, t, 1, 51), l = bq(c, 'lowpass', 4000, .7); l.frequency.setValueAtTime(4000, t); l.frequency.exponentialRampToValueAtTime(180, t + .9); s.connect(l); l.connect(e); out(c, e, { wet: .35 }); }
+    { const e = env(c, t, { a: .002, d: 1.3, peak: .42 * v }), s = nsrc(c, t, 1.4, 52), h = bq(c, 'highpass', 5500, .6); s.connect(h); h.connect(e); out(c, e, { wet: .55 }); }
+    for (const [f, d, g] of [[196, 2.2, .16], [293.7, 1.8, .11], [415, 1.4, .08], [587, 1.1, .06]]) { const e = env(c, t + .01, { a: .01, d, peak: g * v }), o = osc(c, 'sine', f, f, t, d + .1); o.connect(e); out(c, e, { wet: .6 }); }
+  },
+  // Glass bell (FM): bright attack that mellows, with a soft octave shimmer.
+  pluck(c, t, p = {}) {
+    const f = p.f ?? 1046, v = p.v ?? 1, pan = p.pan ?? 0, car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain();
+    car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 1.4, t); mg.gain.exponentialRampToValueAtTime(f * .02, t + .35); mod.connect(mg); mg.connect(car.frequency);
+    car.start(t); mod.start(t); car.stop(t + 1.3); mod.stop(t + 1.3);
+    const e = env(c, t, { a: .002, d: .9, peak: .22 * v }); car.connect(e); out(c, e, { pan, wet: .5 });
+    const o2 = osc(c, 'sine', f * 2, f * 2, t, .6), e2 = env(c, t, { a: .002, d: .5, peak: .05 * v }); o2.connect(e2); out(c, e2, { pan: -pan, wet: .6 });
+  },
+  // Console confirm: tight FM blip + echo tap + micro click.
+  blip(c, t, p = {}) {
+    const f = p.f ?? 1760, v = p.v ?? 1, pan = p.pan ?? 0, car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain();
+    car.frequency.value = f; mod.frequency.value = f * 2; mg.gain.setValueAtTime(f * .9, t); mg.gain.exponentialRampToValueAtTime(f * .01, t + .09); mod.connect(mg); mg.connect(car.frequency);
+    car.start(t); mod.start(t); car.stop(t + .4); mod.stop(t + .4);
+    const e = env(c, t, { a: .001, d: .16, peak: .28 * v }); car.connect(e); out(c, e, { pan, wet: .25 });
+    const e2 = env(c, t + .12, { a: .001, d: .12, peak: .08 * v }), o = osc(c, 'sine', f, f, t + .12, .2); o.connect(e2); out(c, e2, { pan: pan ? -pan : .4, wet: .3 });
+    const e3 = env(c, t, { a: .0005, d: .012, peak: .25 * v }), s = nsrc(c, t, .03, 61), h = bq(c, 'highpass', 6000); s.connect(h); h.connect(e3); out(c, e3, { wet: .05 });
+  },
+  pop(c, t, p = {}) {
+    const v = p.v ?? 1, k = p.k ?? 1, e = env(c, t, { a: .002, d: .12, peak: .5 * v }), o = osc(c, 'sine', 520 * k, 180 * k, t, .14, .05); o.connect(e); out(c, e, { wet: .18 });
+    const e2 = env(c, t, { a: .0008, d: .03, peak: .35 * v }), s = nsrc(c, t, .05, 71), b = bq(c, 'bandpass', 2500, 1.2); s.connect(b); b.connect(e2); out(c, e2, { wet: .12 });
+  },
+  tick(c, t, p = {}) {
+    const v = p.v ?? 1, e = env(c, t, { a: .0006, d: .02, peak: .35 * v }), s = nsrc(c, t, .04, 81), h = bq(c, 'highpass', 7000); s.connect(h); h.connect(e); out(c, e, { pan: p.pan ?? 0, wet: .1 });
+    const e2 = env(c, t, { a: .0006, d: .012, peak: .12 * v }), o = osc(c, 'sine', 3200, 2400, t, .02); o.connect(e2); out(c, e2, { wet: .05 });
+  },
+  // Dark bed under the whole title: detuned saws a fifth apart through a slow-opening low-pass.
+  drone(c, t, p = {}) {
+    const du = p.dur ?? 4, v = p.v ?? 1, lp = bq(c, 'lowpass', 220, .8); lp.frequency.setValueAtTime(220, t); lp.frequency.linearRampToValueAtTime(900, t + du * .8);
+    const g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.5 * v, t + Math.min(1, du * .3)); g.gain.setValueAtTime(.5 * v, t + Math.max(.2, du - .25)); g.gain.exponentialRampToValueAtTime(.0001, t + du);
+    for (const [f, dtn, lv] of [[55, -7, 1], [55, 7, 1], [82.4, 0, .7], [110, 0, .5]]) { const o = osc(c, 'sawtooth', f, f, t, du); o.detune.value = dtn; const og = G(c, .3 * lv); o.connect(og); og.connect(lp); }
+    lp.connect(g); out(c, g, { wet: .3 });
+  },
+  // Trailer "braam": stacked detuned saws, heavy saturation, closing filter.
+  braam(c, t, p = {}) {
+    const v = p.v ?? 1, lp = bq(c, 'lowpass', 2200, .9); lp.frequency.setValueAtTime(3800, t); lp.frequency.exponentialRampToValueAtTime(380, t + 1.6);
+    const e = env(c, t, { a: .03, d: 2.2, peak: .4 * v }), s = sat(c, 2.4);
+    for (const [f, dtn] of [[55, -12], [55, 12], [82.4, -8], [110, 6], [164.8, 10]]) { const o = osc(c, 'sawtooth', f, f * .97, t, 2.3, 2.3); o.detune.value = dtn; const og = G(c, .22); o.connect(og); og.connect(lp); }
+    lp.connect(s); s.connect(e); out(c, e, { wet: .4 });
+  },
+};
+
+/* ---------- sound sets: open / snap (per line) / exit / bed ---------- */
+const NOTES = [587.3, 698.5, 784, 880, 1046.5, 1174.7, 1318.5, 1568];
+const RISE = [1, 1.122, 1.26, 1.5, 1.68, 2, 2.25, 2.5];
+const lead = (S, L, v = .55) => S.anim === 'arrive' ? [L.t - .36, 'air', { dur: .36, v: v + .15 }] : [L.t - .2, 'air', { dur: .2, v, pan0: -.5, pan1: .5 }];
+const jumpTicks = (S, L) => S.anim === 'jump' ? L.chars.filter(c => c.ch !== ' ').map((c, k) => [L.t + k * .03, 'tick', { v: .3 + (k % 3) * .05 }]) : [];
+const I = i => Math.min(i, 7);
+const SOUND_SETS = [
+  { name: 'Cinematic Impact', desc: 'A deep sub hit with a metallic ring on every line, climbing in pitch so the title builds. Dark bed underneath, big riser and boom to exit.',
+    bed: S => [[0, 'drone', { dur: S.flashAt, v: .6 }]], open: S => [[0, 'warp', { dur: 1.1 }]],
+    snap: (S, L, i) => [lead(S, L), [L.t, 'hit', { p: RISE[I(i)], note: NOTES[I(i)], pan: i % 2 ? .2 : -.2 }], ...jumpTicks(S, L)],
+    exit: S => [[S.flashAt - .75, 'riser', { dur: .75 }], [S.flashAt, 'boom']] },
+  { name: 'Crystal Glass', desc: 'Glassy bell arpeggios on every line over a soft sub, with a gentle opening sweep. Ethereal, very "space".',
+    bed: S => [[0, 'drone', { dur: S.flashAt, v: .28 }]], open: S => [[0, 'warp', { dur: .9, v: .55 }]],
+    snap: (S, L, i) => [lead(S, L, .35), [L.t, 'hit', { v: .35, ring: false, p: RISE[I(i)] * 1.1, long: .7 }], [L.t, 'pluck', { f: NOTES[I(i) % 8], pan: -.3 }], [L.t + .07, 'pluck', { f: NOTES[(I(i) + 2) % 8], pan: 0, v: .8 }], [L.t + .14, 'pluck', { f: NOTES[(I(i) + 4) % 8], pan: .3, v: .7 }], ...jumpTicks(S, L)],
+    exit: S => [[S.flashAt - .6, 'riser', { dur: .6, v: .7 }], [S.flashAt, 'boom', { v: .65 }], [S.flashAt, 'pluck', { f: NOTES[0], v: 1.1 }], [S.flashAt, 'pluck', { f: NOTES[2], v: .9, pan: .3 }], [S.flashAt, 'pluck', { f: NOTES[4], v: .8, pan: -.3 }]] },
+  { name: 'Sci-Fi Console', desc: 'Crisp ship-computer confirmations: tight FM blips with an echo, rising with each line. Clean and precise.',
+    bed: S => [], open: S => [[0, 'warp', { dur: .8, v: .7 }]],
+    snap: (S, L, i) => [lead(S, L, .3), [L.t, 'blip', { f: 1320 * RISE[I(i)], pan: i % 2 ? .3 : -.3 }], [L.t + .05, 'blip', { f: 1760 * RISE[I(i)], v: .7, pan: i % 2 ? -.3 : .3 }], [L.t, 'hit', { v: .22, ring: false, p: 1.6, long: .5 }], ...jumpTicks(S, L)],
+    exit: S => [[S.flashAt - .5, 'riser', { dur: .5, v: .8 }], [S.flashAt, 'boom', { v: .8 }]] },
+  { name: 'Dark Pulse', desc: 'Heavy, slow and "chilling": a deep drone, long sub pulses with a cold exhale on every line, and a huge delayed boom.',
+    bed: S => [[0, 'drone', { dur: S.flashAt, v: .9 }]], open: S => [[0, 'warp', { dur: 1.3, v: .9 }]],
+    snap: (S, L, i) => [[L.t, 'hit', { p: .6 + i * .05, v: 1.1, note: NOTES[0] / 2, long: 1.5, pan: 0 }], [L.t + .02, 'air', { dur: .5, dir: -1, v: .5 }], ...jumpTicks(S, L)],
+    exit: S => [[S.flashAt - 1.1, 'riser', { dur: 1.1 }], [S.flashAt, 'boom', { v: 1.2 }]] },
+  { name: 'Minimal Pop', desc: 'Understated and professional: a soft pop and a tiny tick per line, light air whooshes. The "YouTube editor" sound.',
+    bed: S => [], open: S => [[0, 'air', { dur: .6, v: .5 }]],
+    snap: (S, L, i) => [[L.t, 'pop', { k: 1 + i * .08 }], [L.t, 'tick', { v: .4 }], ...jumpTicks(S, L)],
+    exit: S => [[S.flashAt - .3, 'air', { dur: .3, v: .6 }], [S.flashAt, 'pop', { k: .6, v: 1 }], [S.flashAt + .02, 'boom', { v: .35 }]] },
+  { name: 'Trailer Braam', desc: 'Big movie-trailer energy: heavy hits on every line and a huge brass-like braam on the exit.',
+    bed: S => [[0, 'drone', { dur: S.flashAt, v: .5 }]], open: S => [[0, 'warp', { dur: 1.1 }]],
+    snap: (S, L, i) => [lead(S, L, .65), [L.t, 'hit', { p: RISE[I(i)] * .85, v: 1.15, note: NOTES[I(i)], long: 1.2, pan: i % 2 ? .25 : -.25 }], ...jumpTicks(S, L)],
+    exit: S => [[S.flashAt - 1, 'riser', { dur: 1 }], [S.flashAt, 'braam'], [S.flashAt, 'boom']] },
+];
+const buildEvents = (set, S) => [...set.bed(S), ...set.open(S), ...S.lines.flatMap((L, i) => set.snap(S, L, i)), ...set.exit(S)];
+const curSet = () => SOUND_SETS[Math.max(0, Math.min(SOUND_SETS.length - 1, S && S.snd || 0))];
+
+// ---- layers (stems): every voice belongs to one group, so each group can have its own volume ----
+const GROUP = { hit: "hits", pluck: "hits", blip: "hits", pop: "hits", tick: "hits", air: "air", warp: "air", riser: "air", drone: "bed", boom: "exit", braam: "exit" };
+const STEMS = ["hits", "air", "bed", "exit"];
+const MIX = { master: 80, hits: 100, air: 100, bed: 100, exit: 100, voice: 100 };
+try { Object.assign(MIX, JSON.parse(localStorage.getItem("warpSnapMix") || "{}")); } catch (_) {}
+const mixGain = g => MIX.master / 100 * MIX[g] / 100;
+async function renderGroup(events, dur) {
+  const oc = new OfflineAudioContext(2, Math.ceil(dur * SR), SR), master = G(oc, .9);
+  const dry = G(oc, 1), revIn = G(oc, 1), conv = oc.createConvolver(), wet = G(oc, .9); conv.buffer = mkIR(oc); revIn.connect(conv); conv.connect(wet); wet.connect(master); dry.connect(master);
+  const hp = bq(oc, "highpass", 38, .7), shelf = bq(oc, "highshelf", 6500); shelf.gain.value = 3; master.connect(hp); hp.connect(shelf); shelf.connect(oc.destination);
+  oc._dry = dry; oc._rev = revIn;
+  for (const [t, type, p] of events) if (t >= 0 && VOICE[type]) VOICE[type](oc, t, p || {});
+  return oc.startRendering();
+}
+// Render the four layers separately, then normalise their SUM (at 100% sliders) to -1 dBFS so the balance between layers is preserved.
+async function renderStems(events, dur) {
+  const parts = await Promise.all(STEMS.map(g => renderGroup(events.filter(e => GROUP[e[1]] === g), dur)));
+  const stems = {}; STEMS.forEach((g, i) => { stems[g] = parts[i]; });
+  let pk = 0; const len = parts[0].length;
+  for (let ch = 0; ch < 2; ch++) { const ds = parts.map(b => b.getChannelData(ch)); for (let i = 0; i < len; i++) { let s = 0; for (const d of ds) s += d[i]; const a = Math.abs(s); if (a > pk) pk = a; } }
+  if (pk > 0) { const k = .89 / pk; parts.forEach(b => { for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= k; } }); }
+  return stems;
+}
+const sfxCache = new Map();
+function invalidateSfx() { sfxCache.clear(); }
+async function sfxFor() {
+  const key = S.snd + "|" + S.anim + "|" + S.flashAt.toFixed(3) + "|" + S.lines.map(l => l.t.toFixed(3)).join(",");
+  if (sfxCache.has(key)) return sfxCache.get(key);
+  const stems = await renderStems(buildEvents(curSet(), S), S.total + .9); sfxCache.set(key, stems); return stems;
+}
+// Live playback graph: each layer has its own gain -> master gain -> compressor -> limiter. Voice-over bypasses the SFX bus.
+function playStems(stems, voiceBuf, t0) {
+  const c = getCtx(), nodes = [], gains = {};
+  const master = G(c, MIX.master / 100), comp = c.createDynamicsCompressor(), lim = c.createDynamicsCompressor();
+  comp.threshold.value = -18; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .2;
+  lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .08;
+  master.connect(comp); comp.connect(lim); lim.connect(c.destination); gains.master = master; nodes.push(master, comp, lim);
+  for (const g of STEMS) { const s = c.createBufferSource(), gn = G(c, MIX[g] / 100); s.buffer = stems[g]; s.connect(gn); gn.connect(master); s.start(t0); gains[g] = gn; nodes.push(s, gn); }
+  if (voiceBuf) { const s = c.createBufferSource(), gv = G(c, MIX.voice / 100); s.buffer = voiceBuf; s.connect(gv); gv.connect(c.destination); s.start(t0); gains.voice = gv; nodes.push(s, gv); }
+  return { nodes, gains };
+}
+// Sum the layers at the CURRENT slider values (for "Save SFX .wav"), keeping the peak under -0.2 dBFS.
+function mixDown(stems) {
+  const len = stems.hits.length, b = getCtx().createBuffer(2, len, SR); let pk = 0;
+  for (let ch = 0; ch < 2; ch++) { const o = b.getChannelData(ch); for (const g of STEMS) { const d = stems[g].getChannelData(ch), k = mixGain(g); for (let i = 0; i < len; i++) o[i] += d[i] * k; } for (let i = 0; i < len; i++) pk = Math.max(pk, Math.abs(o[i])); }
+  if (pk > .98) { const k = .98 / pk; for (let ch = 0; ch < 2; ch++) { const o = b.getChannelData(ch); for (let i = 0; i < len; i++) o[i] *= k; } }
+  return b;
+}
+// Short audition of one part of the current sound set (uses the mixer).
+async function audition(part) {
+  const set = curSet(), base = { anim: S.anim };
+  let ev, dur = 3.2;
+  if (part === "open") ev = set.open({ ...base, flashAt: 2, lines: [] });
+  else if (part === "snap") { const L = { t: .5, i: 2, chars: [..."SNAP"].map(ch => ({ ch, x: 0 })) }; ev = set.snap({ ...base, flashAt: 2, lines: [L] }, L, 2); }
+  else { ev = set.exit({ ...base, flashAt: 1.2, lines: [] }); dur = 4; }
+  const stems = await renderStems(ev, dur), c = getCtx(); await c.resume();
+  playStems(stems, null, c.currentTime + .03);
+}
+function mixChanged() {
+  const f = id => document.getElementById(id);
+  MIX.master = +f("sfxvol").value; for (const g of STEMS) MIX[g] = +f("mix-" + g).value; MIX.voice = +f("mix-voice").value;
+  f("sfxval").textContent = MIX.master + "%"; for (const g of [...STEMS, "voice"]) f("mix-" + g).parentElement.querySelector("b").textContent = MIX[g] + "%";
+  try { localStorage.setItem("warpSnapMix", JSON.stringify(MIX)); } catch (_) {}
+  if (playing && playing.gains) { const gs = playing.gains; gs.master.gain.value = MIX.master / 100; for (const g of STEMS) gs[g].gain.value = MIX[g] / 100; if (gs.voice) gs.voice.gain.value = MIX.voice / 100; }
+}
+function initMix() {
+  const f = id => document.getElementById(id);
+  f("sfxvol").value = MIX.master; for (const g of STEMS) f("mix-" + g).value = MIX[g]; f("mix-voice").value = MIX.voice;
+  for (const id of ["mix-hits", "mix-air", "mix-bed", "mix-exit", "mix-voice"]) f(id).addEventListener("input", mixChanged);
+  f("mix-reset").onclick = () => { Object.assign(MIX, { master: 80, hits: 100, air: 100, bed: 100, exit: 100, voice: 100 }); initMix(); mixChanged(); };
+  mixChanged();
+}
+function wavBlob(buf) {
+  const n = buf.length, ch = buf.numberOfChannels, ab = new ArrayBuffer(44 + n * ch * 2), v = new DataView(ab);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + n * ch * 2, true); ws(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); ws(36, 'data'); v.setUint32(40, n * ch * 2, true);
+  let o = 44; const d = [...Array(ch)].map((_, i) => buf.getChannelData(i));
+  for (let i = 0; i < n; i++) for (let k = 0; k < ch; k++) { const s = clamp(d[k][i], -1, 1); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2; }
+  return new Blob([ab], { type: 'audio/wav' });
+}
+function initSoundUI() {
+  const sel_ = byId('soundset'); sel_.innerHTML = SOUND_SETS.map((s, i) => `<option value="${i}">${s.name}</option>`).join('');
+  const desc = () => { byId('sounddesc').textContent = curSet().desc; };
+  sel_.addEventListener('change', () => { computeLayout(); desc(); audition('snap'); });
+  byId('aud-open').onclick = () => audition('open'); byId('aud-snap').onclick = () => audition('snap'); byId('aud-exit').onclick = () => audition('exit');
+  desc(); initMix();
+}
+
+/* ============================================================================
+   Voice-over: load + auto-sync line reveals to the spoken words
+   ========================================================================== */
+let actx = null; const getCtx = () => actx || (actx = new (window.AudioContext || window.webkitAudioContext)());
+function speechSegments(buf) {
+  const x = buf.getChannelData(0), sr = buf.sampleRate, hop = Math.floor(sr * .01), env = [];
+  for (let i = 0; i + hop <= x.length; i += hop) { let s = 0; for (let j = 0; j < hop; j++) s += x[i + j] * x[i + j]; env.push(Math.sqrt(s / hop)); }
+  const peak = Math.max(...env, 1e-6), th = Math.max(.012, peak * .1), segs = []; let cur = null, gapN = 0;
+  env.forEach((v, i) => { if (v > th) { if (!cur) cur = { s: i / 100, e: i / 100 }; cur.e = i / 100; gapN = 0; } else if (cur && ++gapN > 8) { segs.push(cur); cur = null; } });
+  if (cur) segs.push(cur); return segs;
+}
+function autoSync() {
+  if (!voice || !voice.segs.length) return toast('No speech found in that audio');
+  const segs = voice.segs, start = segs[0].s, end = segs[segs.length - 1].e;
+  const tot = S.lines.reduce((a, l) => a + l.text.length, 0); let cum = 0;
+  const times = S.lines.map(L => {
+    const target = start + (end - start) * cum / tot; cum += L.text.length;
+    let best = segs[0]; for (const sg of segs) if (Math.abs(sg.s - target) < Math.abs(best.s - target)) best = sg;
+    return Math.abs(best.s - target) < .3 ? Math.max(0, best.s - .02) : Math.max(0, target - .02);
+  });
+  for (let i = 1; i < times.length; i++) if (times[i] < times[i - 1] + .12) times[i] = times[i - 1] + .12;
+  voiceTimes = times; computeLayout(); redrawAll(); toast('Lines synced to the voice'); replay();
+}
+
+/* ============================================================================
+   UI: version cards, stage playback, hover previews
+   ========================================================================== */
+const grid = document.getElementById('grid'), stage = document.getElementById('stage');
+let cards = [];
+function fillCard(card, i) {
+  const v = VERSIONS[i], el = card.el;
+  el.querySelector('.cname').textContent = `${i + 1}. ${v.name}`;
+  const tg = el.querySelector('.tag'); tg.textContent = v.tag || ''; tg.style.display = v.tag ? '' : 'none';
+  el.querySelector('.sw').innerHTML = v.sw.map(c => `<i style="background:${c}"></i>`).join('');
+  el.querySelector('.vdesc').textContent = v.desc; el.querySelector('.clar').textContent = v.clar;
+}
+function buildCards() {
+  grid.innerHTML = ''; hoverIdx = -1;
+  cards = VERSIONS.map((v, i) => {
+    const el = document.createElement('div'); el.className = 'vcard' + (i === sel ? ' sel' : '');
+    el.innerHTML = `<div class="thumb"><canvas width="640" height="360"></canvas></div><div class="vmeta"><b class="cname"></b><span class="tag"></span></div><div class="sw"></div><p class="vdesc"></p><p class="clar"></p>${v.kind === 'custom' ? '<button class="xbtn" type="button" title="Delete this palette">×</button>' : ''}`;
+    grid.appendChild(el); const cv = el.querySelector('canvas');
+    el.addEventListener('mouseenter', () => { hoverIdx = i; hoverStart = performance.now(); });
+    el.addEventListener('mouseleave', () => { if (hoverIdx === i) { hoverIdx = -1; drawPoster(i); } });
+    el.addEventListener('click', e => { if (e.target.classList && e.target.classList.contains('xbtn')) { deleteCustom(v.ci); return; } select(i, true); });
+    const card = { el, cv }; fillCard(card, i); return card;
+  });
+  redrawAll();
+}
+let sel = 0, hoverIdx = -1, hoverStart = 0, playing = null; // playing: {vi, t0 (ctx time) | perf, sound, nodes}
+const poster = () => S.flashAt - .15;
+function drawPoster(i) { renderFrame(cards[i].cv, i, poster()); }
+function redrawAll() { cards.forEach((_, i) => { if (i !== hoverIdx) drawPoster(i); }); if (!playing) renderFrame(stage, sel, poster()); }
+
+function select(i, play) {
+  sel = i; updateMeter(); cards.forEach((c, k) => c.el.classList.toggle('sel', k === i));
+  document.getElementById('vname').textContent = `${i + 1}. ${VERSIONS[i].name}`;
+  if (play) startPlay(true); else renderFrame(stage, sel, poster());
+}
+async function startPlay(withSound) {
+  stopPlay();
+  const vi = sel, soundOn = withSound && !mutedPreview;
+  const p = { vi, sound: soundOn, started: performance.now(), nodes: [], gains: null };
+  if (soundOn) {
+    try {
+      const c = getCtx(); await c.resume();
+      const stems = await sfxFor(), t0 = c.currentTime + .08, pl = playStems(stems, voice ? voice.buffer : null, t0);
+      p.nodes = pl.nodes; p.gains = pl.gains; p.audioT0 = t0;
+    } catch (e) { console.warn(e); p.sound = false; }
+  }
+  p.started = performance.now(); playing = p;
+}
+function stopPlay() { if (playing) { playing.nodes.forEach(n => { try { n.stop && n.stop(); n.disconnect(); } catch (_) {} }); playing = null; } }
+function replay() { startPlay(!mutedPreview); }
+let mutedPreview = false;
+
+document.getElementById('play').onclick = () => { mutedPreview = false; document.getElementById('mute').textContent = 'Preview muted'; startPlay(true); };
+document.getElementById('mute').onclick = () => { mutedPreview = true; startPlay(false); };
+document.getElementById('sfxsave').onclick = async () => {
+  const b = wavBlob(mixDown(await sfxFor())); const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = `intro-sfx-${VERSIONS[sel].name.toLowerCase().replace(/\s+/g, '-')}.wav`; a.click(); toast('SFX saved');
+};
+document.addEventListener('keydown', e => { if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); startPlay(true); } });
+
+// controls
+const onChange = () => { document.getElementById('sizeval').textContent = ctl.size.value + '%'; document.getElementById('stagval').textContent = (ctl.stagger.value / 100).toFixed(2) + ' s'; document.getElementById('sfxval').textContent = ctl.sfxvol.value + '%'; };
+['title', 'accent', 'white', 'accent2', 'font', 'size', 'stagger'].forEach(k => ctl[k].addEventListener('input', () => { if (k === 'title' || k === 'stagger') voiceTimes = null; onChange(); computeLayout(); redrawAll(); }));
+ctl.sfxvol.addEventListener('input', () => { onChange(); mixChanged(); });
+ctl.night.addEventListener('change', () => document.body.classList.toggle('night', ctl.night.checked));
+ctl.rim.addEventListener('change', () => { computeLayout(); redrawAll(); });
+ctl.astro.addEventListener('change', () => { computeLayout(); redrawAll(); });
+ctl.anim.addEventListener('change', () => { computeLayout(); redrawAll(); replay(); });
+ctl.letter.addEventListener('change', () => { computeLayout(); redrawAll(); });
+ctl.fx.addEventListener('change', () => { computeLayout(); redrawAll(); });
+document.getElementById('preset').addEventListener('change', e => {
+  const [a, w, nm] = e.target.value.split('|'); ctl.accent.value = a; ctl.white.value = w; ctl.accent2.value = nm; computeLayout(); redrawAll();
+});
+ctl.font.addEventListener('change', async () => { await loadFont(); computeLayout(); redrawAll(); });
+ctl.voice.addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const buf = await getCtx().decodeAudioData(await f.arrayBuffer());
+    voice = { buffer: buf, name: f.name, segs: speechSegments(buf) };
+    document.getElementById('voicestate').textContent = `${f.name} · ${buf.duration.toFixed(1)} s · ${voice.segs.length} spoken phrases found`;
+    document.getElementById('sync').disabled = false; document.getElementById('clearvoice').disabled = false;
+    computeLayout(); autoSync();
+  } catch (err) { toast('Could not read that audio file'); console.error(err); }
+});
+document.getElementById('sync').onclick = autoSync;
+document.getElementById('clearvoice').onclick = () => { voice = null; voiceTimes = null; ctl.voice.value = ''; document.getElementById('voicestate').textContent = 'No voice loaded — lines reveal on a fixed beat.'; document.getElementById('sync').disabled = true; document.getElementById('clearvoice').disabled = true; computeLayout(); redrawAll(); };
+
+function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 1800); }
+
+async function loadFont() {
+  const name = ctl.font.value.replace(/'/g, '');
+  const st = document.getElementById('fontstate');
+  try {
+    await Promise.race([document.fonts.load(`900 80px ${ctl.font.value}`), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 3500))]);
+    const ok = document.fonts.check(`900 80px ${ctl.font.value}`);
+    st.textContent = ok ? `${name} loaded ✓` : `${name} unavailable (offline?) — using Arial Black`;
+  } catch (e) { st.textContent = `${name} unavailable (offline?) — using Arial Black`; }
+}
+
+// main loop: stage (when playing) + hovered thumbnail (muted loop)
+function frame(now) {
+  const prog = document.getElementById('scrubfill');
+  if (playing) {
+    const c = actx; let t = playing.sound && playing.audioT0 != null ? c.currentTime - playing.audioT0 : (now - playing.started) / 1000 - .05;
+    if (t > S.total + .5) { stopPlay(); renderFrame(stage, sel, poster()); prog.style.width = '100%'; }
+    else { renderFrame(stage, sel, Math.max(0, t)); prog.style.width = (clamp(t / S.total) * 100).toFixed(1) + '%'; }
+  } else prog.style.width = '0';
+  if (hoverIdx >= 0) {
+    const period = S.total + .7, t = ((now - hoverStart) / 1000) % period; renderFrame(cards[hoverIdx].cv, hoverIdx, t);
+  }
+  requestAnimationFrame(frame);
+}
+
+// boot
+(async function boot() {
+  onChange(); initSoundUI(); initPaletteUI(); computeLayout(); buildCards(); select(0, false); redrawAll();
+  await loadFont(); computeLayout(); redrawAll();
+  requestAnimationFrame(frame);
+  window.__lab = { get VERSIONS() { return VERSIONS; }, get PALS() { return PALS; }, get S() { return S; }, renderFrame, stage, get cards() { return cards; }, select, computeLayout, redrawAll, sfxFor, audition, buildEvents, SOUND_SETS, VOICE, ctl };
+})();
+</script>
+</body>
+</html>

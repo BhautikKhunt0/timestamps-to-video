@@ -483,15 +483,22 @@ type WindowCurve = { w0: number; w1: number; cx0: number; cy0: number; cx1: numb
  * the canvas (cx/w are linear in e, so endpoints bound all t).
  * zoompan has no `t` (it counts `on`); crop uses `t`.
  */
+/**
+ * The lifted-cosine camera ease as an ffmpeg expression in `timeVar` (seconds into the curve, shifted by the
+ * slice offset `tb`). ONE definition shared by the CPU (crop/zoompan) and GPU (libplacebo) renderers, so both
+ * follow exactly the same camera curve.
+ */
+const easeExpr = (timeVar: string, Dq: number, tb: number): string => {
+  const A = EASE_PEDESTAL;
+  const term = tb === 0 ? timeVar : `${timeVar}${tb < 0 ? "-" : "+"}${f(Math.abs(tb))}`;
+  const cos = `(0.5-0.5*cos(PI*clip(${term},0,${f(Dq)})/${f(Dq)}))`;
+  const lin = `(clip(${term},0,${f(Dq)})/${f(Dq)})`;
+  return `(${f(1 - A)}*${cos}+${f(A)}*${lin})`;
+};
+
 const motionOps = (s: WindowCurve, D: number, tb: number): { pre: string; anim: string } => {
   const Dq = Math.max(0.1, D);
-  const A = EASE_PEDESTAL;
-  const ease = (timeVar: string) => {
-    const term = tb === 0 ? timeVar : `${timeVar}${tb < 0 ? "-" : "+"}${f(Math.abs(tb))}`;
-    const cos = `(0.5-0.5*cos(PI*clip(${term},0,${f(Dq)})/${f(Dq)}))`;
-    const lin = `(clip(${term},0,${f(Dq)})/${f(Dq)})`;
-    return `(${f(1 - A)}*${cos}+${f(A)}*${lin})`;
-  };
+  const ease = (timeVar: string) => easeExpr(timeVar, Dq, tb);
   const cxE = (E: string) => `(${f(s.cx0)}+${f(s.cx1 - s.cx0)}*${E})`;
   const cyE = (E: string) => `(${f(s.cy0)}+${f(s.cy1 - s.cy0)}*${E})`;
 
@@ -552,11 +559,54 @@ const motionOps = (s: WindowCurve, D: number, tb: number): { pre: string; anim: 
 
 const outTail = `setsar=1,format=yuv420p`;
 
+/**
+ * GPU renderer for a still shot: the camera window is cropped AND scaled in ONE libplacebo pass (Vulkan, on the
+ * NVIDIA card) straight from the ORIGINAL image, at fractional pixel positions. The CPU path needs a 4x-supersampled
+ * canvas only because ffmpeg's crop/zoompan snap to whole pixels; the GPU samples sub-pixel natively, which is both
+ * much cheaper and measured smoother and more accurate (see PERF notes: pan jitter 0.05 vs 0.11 px, zoom 0.04 vs
+ * 0.18 px; sharper edges, less ringing).
+ *
+ * The planner's window lives on the 2560x1440 "cover" canvas. libplacebo's crop_* expressions are evaluated per
+ * frame in SOURCE pixels, so the cover mapping is done inline from the input size (`iw`/`ih`):
+ *   s = max(2560/iw, 1440/ih)            cover scale of the source onto the canvas
+ *   source_x = canvas_x/s + (iw - 2560/s)/2   (the cover's centred overflow crop)
+ * `dithering=none` and `sigmoid=false` keep the picture free of added noise / nonlinear scaling.
+ */
+// Scaler choice is measured, not assumed (14 real shots, lossless, vs an independent float Lanczos-4 reference of the
+// planned window; plus hard mid-grey edges at sub-pixel phase, so nothing clips). CPU path = today's output:
+//                      PSNR   SSIM    edge 10-90%   halo over/under   x-jitter
+//   CPU crop/zoompan   40.2   .9935   1.481 px      7.2% / 7.6%       0.23 px
+//   catmull_rom        44.4   .9963   1.398 px      6.1% / 5.9%       0.15 px   (softer than CPU by gradient)
+//   lanczos            50.1   .9984   1.364 px     10.0% / 10.0%      -         (rings MORE than CPU -> rejected)
+//   lanczos+antiring.5 48.3   .9979   1.446 px      5.0% / 5.0%       0.15 px   <- chosen: better than CPU on all
+// `antiringing` clamps the halo to the local min/max; sigmoid=false / dithering=none add no non-linearity or noise.
+const GPU_SCALER = "lanczos";
+const GPU_SCALER_OPTS = ":antiringing=0.5";
+const gpuWindow = (s: WindowCurve, D: number, tb: number): string => {
+  const E = easeExpr("t", Math.max(0.1, D), tb);
+  const wc = `(${f(s.w0)}+${f(s.w1 - s.w0)}*${E})`;
+  const cx = `(${f(s.cx0)}+${f(s.cx1 - s.cx0)}*${E})`;
+  const cy = `(${f(s.cy0)}+${f(s.cy1 - s.cy0)}*${E})`;
+  const S = `max(${MOTION_CW}/iw,${MOTION_CH}/ih)`;
+  const cw = `${wc}/${S}`, ch = `${wc}*${MOTION_ASPECT}/${S}`;
+  return `libplacebo=w=${MOTION_FW}:h=${MOTION_FH}` +
+    `:crop_x='${cx}/${S}-(${cw})/2+(iw-${MOTION_CW}/${S})/2'` +
+    `:crop_y='${cy}/${S}-(${ch})/2+(ih-${MOTION_CH}/${S})/2'` +
+    `:crop_w='${cw}':crop_h='${ch}'` +
+    `:upscaler=${GPU_SCALER}:downscaler=${GPU_SCALER}${GPU_SCALER_OPTS}:sigmoid=false:dithering=none:format=yuv420p,hwdownload,format=yuv420p`;
+};
+
 export interface BranchOpts {
   /** filter_complex mode labels inputs/outputs; vf mode returns a bare chain. */
   mode: "vf" | "fc";
   inputIdx?: number;
   outLabel?: string;
+  /**
+   * Render still shots on the GPU (libplacebo/Vulkan) instead of the CPU crop/zoompan chain. The caller must run
+   * ffmpeg with a Vulkan device (`-init_hw_device vulkan=vk:N -filter_hw_device vk`) on a libplacebo-enabled build.
+   * Video-clip inputs always use the CPU chain (pre-rendered 1080p frames: nothing to gain).
+   */
+  gpu?: boolean;
   /** total frames the caller will loop (must equal the caller's loop= count) */
   loopFrames: number;
   /** offset into the curve domain for this slice (mode-A chunk splits) */
@@ -587,6 +637,7 @@ export function buildMotionBranch(shot: ShotMotion, opts: BranchOpts): string {
   const tOff = opts.tOff ?? 0;
   const fc = opts.mode === "fc";
   const video = (opts.inputKind ?? "still") === "video";
+  const gpu = !!opts.gpu && fc && !video;
   // Video inputs start mid-clip on chunk splits: trim the real frame window
   // [S, S+F) so the baked slide animation continues seamlessly across the
   // split (entrances finish in ~1.3s; a split mid-hold just continues it).
@@ -597,7 +648,9 @@ export function buildMotionBranch(shot: ShotMotion, opts: BranchOpts): string {
   // Video inputs (slide clips) are already exact 1920x1080 16:9 canvas frames:
   // skip MOTION_COVER (2560x1440 intermediate rescale) so we scale directly
   // to the target supersample domain without an extra software scaling pass.
-  const head = `${fc ? `[${opts.inputIdx ?? 0}:v]` : ""}${trim},setpts=PTS-STARTPTS,settb=1/30${video ? "" : `,${MOTION_COVER}`}`;
+  // GPU path: no 2560x1440 cover canvas — libplacebo samples the original directly. yuv444p is forced first, exactly
+  // like the CPU path, so every source (png=rgb, jpg=yuv420) takes the same colour conversion.
+  const head = `${fc ? `[${opts.inputIdx ?? 0}:v]` : ""}${trim},setpts=PTS-STARTPTS,settb=1/30${video ? "" : `,${gpu ? "format=yuv444p" : MOTION_COVER}`}`;
 
   // One sub-shot chain: stills loop the frame FIRST (advancing pts), then the
   // animated scale+crop reads t per frame; video already advances. fc mode
@@ -613,12 +666,18 @@ export function buildMotionBranch(shot: ShotMotion, opts: BranchOpts): string {
       : `${ops.pre},${feed(frames)}${ops.anim}`;
     return `${body},${outTail}` + (fc ? `,settb=AVTB${outRef}` : "");
   };
+  // GPU sub-shot: upload the still ONCE, then hold the Vulkan frame (loop re-emits the same frame with advancing pts,
+  // exactly like the CPU path, but nothing is re-uploaded per frame: measured +20%, decoded frames bit-identical to
+  // looping first), then one libplacebo pass does crop+scale.
+  const chainGpu = (curve: WindowCurve, frames: number, D: number, tb: number, outRef: string): string =>
+    `hwupload,${feed(frames)}${gpuWindow(curve, D, tb)},setsar=1,settb=AVTB${outRef}`;
+  const link = gpu ? chainGpu : chain;
 
   const p = shot.punch;
   if (!p || !fc) {
     // No punch (or defensive vf mode): single chain over the whole branch.
     // vf callers are static-path only — punch always runs in fc mode.
-    return `${head},${chain(shot, F, shot.D, tOff, `[${opts.outLabel ?? "vout"}]`)}` + (fc ? ";" : "");
+    return `${head},${link(shot, F, shot.D, tOff, `[${opts.outLabel ?? "vout"}]`)}` + (fc ? ";" : "");
   }
 
   // Punch: split the branch at the punch frame (clamped inside this slice).

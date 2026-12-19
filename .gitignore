@@ -10,3 +10,5 @@ output/
 !.env.example
 scripts/
 .selftest/
+# GPU ffmpeg build (libplacebo/Vulkan), downloaded separately, ~160 MB
+bin/
